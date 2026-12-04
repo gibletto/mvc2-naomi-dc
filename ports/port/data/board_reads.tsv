@@ -44,3 +44,16 @@ shl35_02	-	#include "pl_char_old.h"	#include "pl_char.h"	1
 shl35_03	-	#include "pl_char_old.h"	#include "pl_char.h"	1
 pls09_04	-	#include "pl_char_old.h"	extern void pl_char_set( PLAYER_WORK *pl_w, Uint8 group, Uint8 no ) ; extern void ef_char_set2( PLAYER_WORK *ef_w, Uint8 group, Uint8 no, int frame ) ; extern void pl_char_set2( PLAYER_WORK *pl_w, Uint8 group, Sint8 no, Uint8 frame ) ;	1
 s_pl14	-	extern int pl_nml_atck_ck( PLAYER_WORK *pl_w );	extern Uint8 pl_nml_atck_ck( PLAYER_WORK *pl_w );	2
+shl09_02	shl09_02_trail_init	x = DOT_X( shl09_02_trail_ofs[ew->sub_type * 2] ) ;	x = DOT_X( ew->sub_type < 16 ? shl09_02_trail_ofs[ew->sub_type * 2] : shl09_02_shard_ofs[ew->sub_type * 2 - 32] ) ;	1
+shl09_02	shl09_02_trail_init	y = DOT_Y( shl09_02_trail_ofs[ew->sub_type * 2 + 1] ) ;	y = DOT_Y( ew->sub_type < 16 ? shl09_02_trail_ofs[ew->sub_type * 2 + 1] : shl09_02_shard_ofs[ew->sub_type * 2 - 31] ) ;	1
+shl12_00	-	static void shl12_00_main( PLAYER_WORK *ew );	static const union { Uint32 u ; Float f ; } shl12_00_pos_7 = { SH4(shl12_00_init) } ; static void shl12_00_main( PLAYER_WORK *ew );	1
+shl12_00	ef04_init	ew->pos.x += pos[ew->id] ;	ew->pos.x += ew->id < 7 ? pos[ew->id] : shl12_00_pos_7.f ;	1
+shl12_00	ef06_init	ew->pos.y += pos[ew->id] ;	ew->pos.y += ew->id < 7 ? pos[ew->id] : shl12_00_pos_7.f ;	1
+shl13_00	-	static void ef_flammeile_fade( PLAYER_WORK *ew );	static void ef_flammeile_fade( PLAYER_WORK *ew ); static void ef_mille_start( PLAYER_WORK *ew ); static void ef_mille_end( PLAYER_WORK *ew ); static void ef_mille_vanish( PLAYER_WORK *ew );	1
+shl13_00	ef_flammeile_move	ef_flammeile_fade,	ef_flammeile_fade, ef_mille_start, ef_mille_end, ef_mille_vanish,	1
+shl38_02	shl38_02_chain_main	hx = shl38_02_head_tbl[ew->dir * 2] ;	hx = ew->dir != 0xff ? shl38_02_head_tbl[ew->dir * 2] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	hy = shl38_02_head_tbl[ew->dir * 2 + 1] ;	hy = ew->dir != 0xff ? shl38_02_head_tbl[ew->dir * 2 + 1] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	tx = shl38_02_tail_tbl[ew->dir * 2] ;	tx = ew->dir != 0xff ? shl38_02_tail_tbl[ew->dir * 2] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	ty = shl38_02_tail_tbl[ew->dir * 2 + 1] ;	ty = ew->dir != 0xff ? shl38_02_tail_tbl[ew->dir * 2 + 1] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	ox = shl38_02_ofs_tbl[ew->dir * 2] ;	ox = ew->dir != 0xff ? shl38_02_ofs_tbl[ew->dir * 2] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	ew->pos.y += shl38_02_ofs_tbl[ew->dir * 2 + 1] ;	ew->pos.y += ew->dir != 0xff ? shl38_02_ofs_tbl[ew->dir * 2 + 1] : 0.0f ;	1
