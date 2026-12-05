@@ -661,6 +661,7 @@ static SDL_Texture* gpu_frame(void) {
     rd_gpu_view(res, aa, w, h, view_sprites);
     rd_gpu_hud(view_hud);
     rd_gpu_texel_grid(view_grid);
+    rd_gpu_stats_frame(presented + 1);     /* counted once it is shown */
     t = rd_gpu_end_frame(cmd);
     rd_gpu_submit(cmd);
     rd_gpu_frame_size(&w, &h);

@@ -1,6 +1,8 @@
 /*
  * rd_gpu.h  The SDL_GPU back end (SDL3): the frame drawn by the GPU, by rd_soft.c's rules.
- * MVC2_GPULAYERS sets the translucent layers (12, 4 with nosort); MVC2_GPUEDGES=0 the GPU's own edges.
+ * MVC2_GPULAYERS sets the translucent layers (12, 4 with nosort); MVC2_GPUEDGES=0 the GPU's own edges; MVC2_GPUCUT
+ * how the sorter cuts translucent triangles that cross (1, the default, where its rule finds the cuts cheaper than the
+ * peel; 0 never; 2 and 3 all of them) (ports/README.md).
  */
 
 #ifndef RD_GPU_H
@@ -36,6 +38,8 @@ SDL_GPUTexture* rd_gpu_end_frame(SDL_GPUCommandBuffer* cmd);
 /* cmd submitted, once the frame two before it is done: a hidden or minimised window's swapchain holds nothing
    back, and frames run ahead unpaced pile up on the GPU */
 void rd_gpu_submit(SDL_GPUCommandBuffer* cmd);
+/* MVC2_GPUSTATS: the next frame's number in its lines (MVC2_FRAMELOG's) */
+void rd_gpu_stats_frame(uint32_t n);
 void rd_gpu_frame_size(int* w, int* h);     /* that texture's */
 /* the last frame as ARGB, at 640 by 480 / at rd_gpu_frame_size's: waits for the GPU */
 bool rd_gpu_read(uint32_t* argb);
