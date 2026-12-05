@@ -331,6 +331,7 @@ static int ask(const char* const path[MODES]) {
 }
 
 static int mode = -1;
+static int own_mode = -1;   /* netplay: this side's own, while the other side's version is played */
 static const char* path[MODES];
 static int found[MODES];
 
@@ -516,6 +517,12 @@ const char* game_title(void) {
 
 int start_game(void) {
     const char* unlock = getenv("MVC2_UNLOCK");
+#ifdef MVC2_NETPLAY
+    if (own_mode >= 0 && !net_play()) {
+        mode = own_mode;    /* alone again after a session */
+        own_mode = -1;
+    }
+#endif
     /* again at each start: a switch clears it */
     if (unlock != NULL) {
         host_unlock = atoi(unlock) != 0;
@@ -585,10 +592,11 @@ int game_is_dc(void) {
 /* the other side's version, when this one has its data */
 int game_take(int dc) {
     int m = dc ? DC : ARCADE;
-    if (!built[m] || !found[m]) {
+    if (!built[m] || !found[m] || (m == ARCADE && host_ram_size < SH4_RAM_SIZE)) {
         return 0;
     }
     if (m != mode) {
+        own_mode = own_mode < 0 ? mode : own_mode;
         mode = m;
         host_log("%s mode, from %s, as the other side plays", modes[mode].name, path[mode]);
     }

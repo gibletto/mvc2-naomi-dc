@@ -1418,6 +1418,8 @@ static void corner_alone(GV* g, const RD_VTX* v, uint32_t argb) {
 
 static void draw_batches(int upto);
 
+static float ord_lift = 1.0f;       /* a sloped triangle's 1/w for the driver times this: a key past its own */
+
 /* order: a translucent triangle's corners in window space, x and y as they are, the window depth and 1/w for the
    driver's rhw (its order key); the depth and fog as put_tri makes them */
 static void win_tri(const RD_STATE* s, const RD_TRI* t, int flat, GV* g) {
@@ -1449,7 +1451,7 @@ static void win_tri(const RD_STATE* s, const RD_TRI* t, int flat, GV* g) {
     for (k = 0; k < 3; k++, g++) {
         const RD_VTX* v = &t->v[k];
         uint32_t c = s->flat ? t->v[2].base : v->base;
-        g->x = v->x, g->y = v->y, g->u = v->u, g->v = v->v, g->w = v->z;
+        g->x = v->x, g->y = v->y, g->u = v->u, g->v = v->v, g->w = v->z * ord_lift;
         g->z = scaled3 && in_3d(zbits(v->z)) ? (float)((z3_a + v->z * z3_b) * 0.5 + 0.5) : (float)depth_of(v->z);
         if (any_fogged) {
             g->s = (1.0f / v->z - ramp_w0) * ramp_k, g->t = 0.5f;
@@ -2330,16 +2332,125 @@ static int order_fits(void) {
     return 1;
 }
 
+/* The flat pieces: runs of one state's triangles in one plane, sloped and not deep (a panel, a label on it). By its
+   middle alone a label off its panel's middle sorts behind it (the Dreamcast's "Recommend!" on its plate, at the
+   assist types): a piece in front of another all over, where they meet, is drawn after it, its triangles' keys
+   raised to the other's nearest */
+#define MAX_FLATS 64
+
+typedef struct {
+    RD_FLAT f;
+    int first, count;       /* its triangles */
+    float key_lo, key_hi;   /* their keys' range */
+    float to;               /* the key they are raised to, or 0 */
+} PIECE;
+
+static PIECE piece[MAX_FLATS];
+static int npieces;
+
+static float mid_key(const RD_TRI* t) {
+    float a = t->v[0].z, b = t->v[1].z, c = t->v[2].z;
+    return (min_f(a, min_f(b, c)) + max_f(a, max_f(b, c))) * 0.5f;
+}
+
+/* triangles i to j - 1 as a piece; 0 when they aren't one */
+static int flat_piece(const RD_TRI* tris, int i, int j, PIECE* p) {
+    RD_FLAT* f = &p->f;
+    const RD_VTX* v = tris[i].v;
+    int k, c;
+    if ((v[0].z == v[1].z && v[0].z == v[2].z) || !rd_flat_plane(f, &v[0], &v[1], &v[2])) {
+        return 0;
+    }
+    f->x0 = f->x1 = v->x, f->y0 = f->y1 = v->y, f->lo = f->hi = v->z;
+    p->key_lo = p->key_hi = mid_key(&tris[i]);
+    for (k = i; k < j; k++) {
+        float key = mid_key(&tris[k]);
+        p->key_lo = min_f(p->key_lo, key), p->key_hi = max_f(p->key_hi, key);
+        for (c = 0; c < 3; c++) {
+            double off;
+            v = &tris[k].v[c];
+            off = rd_flat_off(f, v);
+            if (!usable(v->z) || off > 1e-5 * v->z || off < -1e-5 * v->z) {
+                return 0;
+            }
+            f->x0 = min_f(f->x0, v->x), f->x1 = max_f(f->x1, v->x);
+            f->y0 = min_f(f->y0, v->y), f->y1 = max_f(f->y1, v->y);
+            f->lo = min_f(f->lo, v->z), f->hi = max_f(f->hi, v->z);
+        }
+    }
+    p->first = i, p->count = j - i, p->to = 0.0f;
+    return f->hi <= f->lo * deep_k;
+}
+
+/* a's keys no lower than b's highest, and above it when a comes first in the list */
+static void flat_after(PIECE* a, const PIECE* b, int first) {
+    float key = first ? zfloat(zbits(b->key_hi) + 1) : b->key_hi;
+    if (a->key_lo < key) {
+        a->to = a->key_lo = key;
+        a->key_hi = max_f(a->key_hi, key);
+    }
+}
+
+/* the pieces and the keys they are raised to: 1 when any is */
+static int order_flats(const RD_TRI* tris, int n) {
+    int i, j, p, q, any = 0;
+    npieces = 0;
+    for (i = 0; i < n && npieces < MAX_FLATS; i = j) {
+        for (j = i + 1; j < n && tris[j].state == tris[i].state; j++) {
+            prefetch_tri(&tris[j + 8]);
+        }
+        npieces += flat_piece(tris, i, j, &piece[npieces]);
+    }
+    for (q = 1; q < npieces; q++) {
+        for (p = 0; p < q; p++) {
+            int side = rd_flat_side(&piece[p].f, &piece[q].f);
+            if (side > 0) {
+                flat_after(&piece[q], &piece[p], 0);
+            } else if (side < 0) {
+                flat_after(&piece[p], &piece[q], 1);
+            }
+        }
+    }
+    for (p = 0; p < npieces; p++) {
+        any |= piece[p].to > 0.0f;
+    }
+    return any;
+}
+
+/* the least factor on t's 1/w that takes its middle, as the driver makes it, to key */
+static float lift_to(const RD_TRI* t, float key) {
+    float f = zfloat(zbits(key / mid_key(t)) - 2);
+    int k;
+    for (k = 0; k < 8; k++, f = zfloat(zbits(f) + 1)) {
+        float a = t->v[0].z * f, b = t->v[1].z * f, c = t->v[2].z * f;
+        if ((min_f(a, min_f(b, c)) + max_f(a, max_f(b, c))) * 0.5f >= key) {
+            break;
+        }
+    }
+    return f;
+}
+
 static void put_trans(void) {
     const RD_TRI* tris = fr->tris[RD_TRANS];
     int n = fr->ntris[RD_TRANS], i, j, nshal = 0, ndeep = 0, k, grid, sweep, ahead;
     const SORTED* r;
     nitems = nparts = 0;
     if (ord_frame) {
-        /* in the game's own order: the driver orders and cuts them */
-        for (i = 0; i < n; i++) {
+        /* in the game's own order: the driver orders and cuts them, by their middles as here. A raised piece's
+           triangles below its key go with their 1/w larger by the least that brings their middle to it; their depth
+           is their own */
+        int lift = order_flats(tris, n);
+        for (i = j = 0; i < n; i++) {
             prefetch_tri(&tris[i + 8]);
-            put_tri(RD_TRANS, &tris[i], 1);
+            for (; lift && j < npieces && i >= piece[j].first + piece[j].count; j++) {
+            }
+            if (lift && j < npieces && i >= piece[j].first && mid_key(&tris[i]) < piece[j].to) {
+                ord_lift = lift_to(&tris[i], piece[j].to);
+                put_tri(RD_TRANS, &tris[i], 1);
+                ord_lift = 1.0f;
+            } else {
+                put_tri(RD_TRANS, &tris[i], 1);
+            }
         }
         return;
     }
@@ -2366,6 +2477,13 @@ static void put_trans(void) {
         }
     }
     k = nitems;
+    if (k == n && order_flats(tris, n)) {
+        for (i = 0; i < npieces; i++) {
+            for (j = piece[i].first; j < piece[i].first + piece[i].count; j++) {
+                items[j].key = max_f(items[j].key, piece[i].to);
+            }
+        }
+    }
     nshal = ndeep == 0 ? 0 : nshal > 1 ? merge_shallow(nshal) : nshal;
     if (!grow((void**)&shalk, &maxshalk, nshal + 1, sizeof *shalk)) {
         nshal = 0;

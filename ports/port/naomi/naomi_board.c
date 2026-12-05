@@ -205,6 +205,7 @@ static char* wait_low;
 static char* stack_top;
 static int state_on, state_jump;
 int board_resim;
+unsigned board_runs;
 
 static void game_entry(void* arg) {
     (void)arg;
@@ -314,7 +315,8 @@ void naomi_run_frame(void) {
     PROF_START(t0);
     float_mode();
     frames++;
-    this_frame_us = snd_base_us();
+    board_runs++;
+    this_frame_us = host_frame_us != 0 ? host_frame_us : snd_base_us();
     frames_us += this_frame_us;
     render_done = 0;
     nla_frame_input();
@@ -370,9 +372,10 @@ static __attribute__((noinline)) char* stack_low(void) {
    below the floor */
 #define WAIT_FLOOR (96 << 10)
 
-/* Some of the game's routines read a local they never set (burst_set's callers leave pos.z unset): the stack below
-   the wait is cleared as the game goes on, so that what they read is the same each time a frame is run, and after a
-   load. MVC2_STATE_FILL=n fills it with n instead, to find such reads. */
+/* Some of the game's routines read a local they never set. Those known are zero in the host's copy of the routine
+   (port/data/unset_locals.tsv); for the rest the stack below the wait is cleared as the game goes on, so that what
+   they read is the same each time a frame is run, and after a load, unless a call earlier in the frame left its
+   own there. MVC2_STATE_FILL=n fills it with n instead, to find such reads. */
 static int stack_fill = -1;
 
 static __attribute__((noinline)) void wait_deep(void) {
@@ -478,9 +481,10 @@ uint32_t syTmrGenGetCount(void) {
 }
 
 /* Shinobi's timer, in microseconds: it follows the frames, each as long as its sound (snd_set_rate: 16683 at the
-   default rate), and moves on a little each read, so a run is the same every time. On the board it is real time, as
-   the sound is, at any refresh */
+   default rate; in netplay, at the rate both sides agreed), and moves on a little each read, so a run is the same
+   every time. On the board it is real time, as the sound is, at any refresh */
 static unsigned frame_polls, polls_frame;
+uint32_t host_frame_us;
 
 uint32_t syTmrGetCount(void) {
     host_poll();
@@ -578,7 +582,7 @@ int nlaCheckWaitROMDMA(void) {
    each block read since the frame began, and 6600 for the work before the queue runs (6500 to 7500 there), so it reads
    80 blocks (160 KB) a frame and the first fight's 7.5 MB in 52 frames, as Flycast does; the frames the game waits for
    its loads advance its random numbers. On the 3DS, whose SD card streams the ROM, the queue reads 116 KB a frame
-   (speed 256 at 0), or MVC2_LOAD_KB=n, or as the PC's with MVC2_LOAD_KB=pc. The Dreamcast's program reads its disc
+   (speed 256 at 0), or MVC2_LOAD_KB=n, or as the PC's with MVC2_LOAD_KB=pc or in netplay. The Dreamcast's program reads its disc
    apart from it and paces only copies by it, so it is given 0. */
 void nlSysMetricsCpuPowerStart(void) {
     rom_us = 0;
@@ -589,6 +593,9 @@ int32_t nlSysMetricsCpuPowerGet(void) {
     static int32_t used = -1;
     if (!arcade) {
         return 0;
+    }
+    if (host_frame_us != 0) {
+        return 6600 + rom_us;       /* netplay: as the other side's */
     }
     if (used == -1) {
         const char* e = getenv("MVC2_LOAD_KB");

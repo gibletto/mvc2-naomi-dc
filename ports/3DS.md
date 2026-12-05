@@ -83,6 +83,49 @@ chooses, A sets and B goes back; SAVE & EXIT keeps them, and the game starts aga
 - `freeplay = on` plays the arcade without coins (the DIP menu sets it).
 - `arcade =` and `dc =` set other data folders.
 
+## Netplay
+
+Two players over a LAN or the internet, against another 3DS, a PC, Linux or a MiSTer. The 3DS plays delay-based
+only: each frame waits for the other side's input, and nothing is played again (a rollback's saves cost more than
+a frame here). The other side may be set to rollback: both sides then play delay-based. Both need the same release
+and the same game data, and play the host's version (the arcade, or the Dreamcast).
+It needs a New 3DS or New 2DS XL: an Old 3DS or 2DS falls far behind the other side, so there the page says so
+instead of starting a session.
+
+It is for friendly games, not tournaments: the 3DS's Wi-Fi and its system's socket calls add latency and jitter a
+wired PC or MiSTer doesn't have, so its delay is often a frame or two longer. Its screen runs at 59.83 Hz and can't
+change: against a slower one (a MiSTer at the arcade's 59.01 Hz) it shows about one frame in 73 twice, evenly, with
+a frame more of delay to cover them. Against a PC, which takes the 3DS's rate, it repeats none. It never skips a
+frame.
+
+The bottom screen's NETPLAY button opens the Netplay page, with the game held:
+
+- Host on port 7000 hosts on that UDP port (`net_port`).
+- Join on this network joins the first host on this network.
+- Join by code or IP asks for the host's code (as `600010-302N4H-MASW94`) or `IP:PORT` on the keyboard. The last
+  one joined is kept in `mvc2.cfg` as `net_last =` and offered again.
+- Delay sets the frames of input delay (left and right): auto (the default) sets them from the ping; 0 to 10 sets
+  them, and the longer of the two sides' is played. It is kept as `net_delay =`.
+- Back (or B) goes back to the game.
+
+Touch a row, or choose it with up and down and A. A session stops the game and starts it again for the match. While
+it connects, the bottom screen says what it is doing: a host shows this 3DS's address and port and, once a STUN
+server has answered, its code to send the other player; a joiner shows its own code, for a host that asks for it,
+and the ping. It also says when a game or player on this network runs another version. CANCEL (or B) gives up and
+goes back to the page, the game started again alone.
+
+During the match the bottom screen shows the player, ping and delay; the version, controls, DIP and unlock buttons
+are hidden, and SELECT+START does nothing. LEAVE leaves the match and plays on alone; SELECT+B quits. If the other
+side leaves, the connection fails or the two games go out of step, the match stops, the game starts again alone
+and the Netplay page says why, to try again or go back.
+
+A session can also start with the game, set in `mvc2.cfg`:
+
+- `net_host = 7000` hosts on that UDP port.
+- `net_join = lan` joins the first host on this network; `net_join =` the host's code or `IP:PORT` joins that host.
+- `net_delay`, as above.
+- `net_port`, `net_stun`, `net_relay`, `net_open` and `net_peer` work as on the PC (PLAYING.md's Netplay).
+
 ## Building it
 
 See the 3DS section of `ports/README.md` in the source. The Old 3DS test build runs on a New 3DS as an Old 3DS does.

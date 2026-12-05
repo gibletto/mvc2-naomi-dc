@@ -484,6 +484,7 @@ extern int32_t nl_reg_clip_xmin, nl_reg_clip_xmax, nl_reg_clip_ymin, nl_reg_clip
 extern NLMTX nl_modelviewMatrix, nl_projectMatrix, nl_projConvMat, nl_cnv_proj_pers, nl_cnv_proj_pers0[2];
 extern float nl_sideclip_vector[4][4];
 extern uint8_t nl_objput_param[0x2c];
+void nl_palette_state(STATE_ADD add);   /* nl_tex.c */
 
 #define ADD(v) add(&(v), sizeof(v), #v)
 
@@ -541,4 +542,5 @@ void nl_state(STATE_ADD add) {
     ADD(nl_cnv_proj_pers0);
     ADD(nl_sideclip_vector);
     ADD(nl_objput_param);
+    nl_palette_state(add);
 }

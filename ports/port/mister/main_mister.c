@@ -1021,6 +1021,7 @@ int main(int argc, char** argv) {
             if (net_debt >= 1) {
                 net_debt -= 1;
                 net_hold();
+                net_keep_coin(&input);
                 continue;
             }
             if (net_debt <= -1) {

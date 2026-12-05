@@ -38,7 +38,6 @@ typedef struct SNDSTREAMHD {
 } SNDSTREAMHD;
 
 /* libsnd (nlsnd.c) */
-extern int32_t nlsndSeqRequest(uint32_t request);
 extern int32_t nlsndStreamInit(int16_t mono, int16_t stereo, int16_t mode, int16_t count);
 extern void nlsndStreamSetHdInfo(int16_t stream, const SNDSTREAMHD* hd);
 extern uint32_t nlsndStreamGetBufInfo(int16_t stream, int16_t side, int32_t* size);
@@ -308,7 +307,7 @@ static int s3l_set_mono(int port, uint32_t adr, int loop)
 int32_t s3lReq(int stream, uint32_t req)
 {
     req |= (uint32_t)stream << 12;
-    return nlsndSeqRequest(((req & 0xff0000) >> 16) | ((req & 0xff) << 16) | (req & 0xff00));
+    return snd_stream_request(((req & 0xff0000) >> 16) | ((req & 0xff) << 16) | (req & 0xff00));
 }
 
 /* Sets the volume, 0-127: in the head while the port is stopped, by request while it plays. */

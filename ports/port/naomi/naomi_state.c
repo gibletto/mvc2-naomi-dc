@@ -422,15 +422,32 @@ static void lanes_blocks(uint32_t a[LANES], const unsigned char* d, size_t block
     vst1q_u32(a + 4, x1);
 }
 #else
+#define LANE_RUN 64     /* blocks a lane goes through at a time: 2 KB, still in the data cache for the next lane */
+
+/* each lane alone through a run of blocks, its words 32 bytes apart, so that its sum and the bounds stay in
+   registers; same_word's tests, without branches */
 static void lanes_blocks(uint32_t a[LANES], const unsigned char* d, size_t blocks) {
-    size_t b;
-    int l;
-    for (b = 0; b < blocks; b++, d += 32) {
+    const uint32_t size = host_ram_size, plo = peer_lo, pspan = peer_hi > peer_lo ? peer_hi - peer_lo : 0;
+    const uintptr_t ilo = image_lo, ispan = image_hi > image_lo ? image_hi - image_lo : 0;
+    while (blocks > 0) {
+        size_t run = blocks < LANE_RUN ? blocks : LANE_RUN;
+        int l;
         for (l = 0; l < LANES; l++) {
-            uint32_t w;
-            memcpy(&w, d + l * 4, 4);
-            a[l] = (a[l] ^ same_word(w)) * FNV;
+            const unsigned char* p = d + l * 4;
+            const unsigned char* end = p + run * 32;
+            uint32_t x = a[l];
+            for (; p < end; p += 32) {
+                uint32_t w, r, c;
+                memcpy(&w, p, 4);
+                r = w - NAOMI_RAM_BASE;
+                c = ((uintptr_t)w - ilo < ispan) | (w - plo < pspan) ? 0xE0000000u : w;
+                c = r < size ? r + SH4_RAM_BASE : c;
+                x = (x ^ c) * FNV;
+            }
+            a[l] = x;
         }
+        d += run * 32;
+        blocks -= run;
     }
 }
 #endif
@@ -811,13 +828,51 @@ static void pieces_check(unsigned frame, const void* m, size_t mn) {
 /* for comparing peers: main RAM and the game's names by their pieces, then the host's regions but the sound's and
    the disc handles' (the host's own), the matrices (floats a host may round differently, which only the drawing
    reads) and the stack. Made right after a save, from the live memory it saved */
+static int sums_done;
+
 static void sums_init(void) {
-    static int done;
-    if (!done) {
+    if (!sums_done) {
         syms_init();
         pieces_ok = pieces_init();
-        done = 1;
+        sums_done = 1;
     }
+}
+
+static void pieces_free(PIECES* p) {
+    free(p->hash);
+    free(p->mark);
+    free(p->redo);
+    free(p->always);
+    free(p->sym);
+    free(p->at);
+    memset(p, 0, sizeof *p);
+}
+
+void state_close(void) {
+    if (undo) {
+        return;
+    }
+    pieces_free(&units);
+    pieces_free(&names);
+    free(page_first);
+    free(page_names);
+    free(name_words);
+    page_first = page_names = NULL;
+    name_words = NULL;
+    syms = NULL;
+    nsyms = 0;
+    nram_regions = nlive_prog = 0;
+    pieces_ok = sums_done = 0;
+    pieces_m = NULL;
+    pieces_mn = 0;
+    pieces_whole = 1;
+    peer_lo = peer_hi = 0;
+    nregions = 0;
+    fixed_bytes = stack_most = 0;
+    ram_all = 0;
+    watch = NULL;
+    state_sums_only = 0;
+    inited = 0;
 }
 
 /* the regions outside main RAM and the names: the host's few, hashed whole each time */
@@ -833,6 +888,46 @@ static uint32_t sum_others(uint32_t h, const void* m, size_t mn) {
         }
     }
     return h;
+}
+
+/* MVC2_STATE_SUMS=file: the next four checksums' pieces and regions written there (from frame MVC2_STATE_SUMS_AT),
+   to compare two hosts' */
+static int sums_wanted(unsigned frame) {
+    if (sums_left > 0 && sums_file == NULL && getenv("MVC2_STATE_SUMS") != NULL &&
+        frame >= (getenv("MVC2_STATE_SUMS_AT") != NULL ? strtoul(getenv("MVC2_STATE_SUMS_AT"), NULL, 10) : 0)) {
+        sums_file = fopen(getenv("MVC2_STATE_SUMS"), "w");
+    }
+    return sums_file != NULL;
+}
+
+static void sums_write(unsigned frame, const void* m, size_t mn) {
+    uint32_t k;
+    int i;
+    fprintf(sums_file, "checksum frame %u\n", frame);
+    for (k = 0; k < units.n; k++) {
+        if (units.mark[k] != KEPT_NONE) {
+            fprintf(sums_file, "ram %04X %08X\n", (unsigned)k, (unsigned)units.hash[k]);
+        }
+    }
+    for (k = 0; k < names.n; k++) {
+        fprintf(sums_file, "name %08X %X %08X\n", (unsigned)syms[names.sym[k]].id, (unsigned)names.at[k],
+                (unsigned)names.hash[k]);
+    }
+    for (i = 0; i < nregions; i++) {
+        const char* name = region[i].name;
+        if ((nsyms == 0 || strncmp(name, "program", 7) != 0) && strcmp(name, "ram") != 0 &&
+            strncmp(name, "sound", 5) != 0 && strncmp(name, "gd ", 3) != 0 && strcmp(name, "xm") != 0 &&
+            strcmp(name, "view_stack") != 0 && strcmp(name, "proj_stack") != 0) {
+            const unsigned char* d = (const unsigned char*)region[i].p;
+            fprintf(sums_file, "region %s %lu %08X\n", name, (unsigned long)region[i].n,
+                    (unsigned)hash_less(0, d, d, region[i].n, m, mn));
+            sums_words(d, region[i].n);
+        }
+    }
+    if (--sums_left == 0) {
+        fclose(sums_file);
+        sums_file = NULL;
+    }
 }
 
 /* the pieces whose number is part of parts, hashed again */
@@ -851,16 +946,19 @@ static void pieces_part(PIECES* p, unsigned part, unsigned parts, const void* m,
 
 /* Delay-based play's checksum, where no frame is ever run again: each frame hashes one part in parts of main RAM
    and the names again (the first, all of them), so a checksum costs a part a frame rather than the whole state. Both
-   sides hash the same parts at the same frames, so their sums agree while their states do. */
+   sides hash the same parts at the same frames, so their sums agree while their states do. A frame written for
+   MVC2_STATE_SUMS is hashed whole (so set alike on both sides). */
 uint32_t state_sum_rolling(unsigned frame, unsigned parts) {
     const void* m;
     size_t mn;
+    int written;
     sums_init();
     if (!pieces_ok) {
         return 0;
     }
     nl_matrices(&m, &mn);
-    if (pieces_whole || m != pieces_m || mn != pieces_mn) {
+    written = sums_wanted(frame);
+    if (pieces_whole || written || m != pieces_m || mn != pieces_mn) {
         pieces_m = m;
         pieces_mn = mn;
         units.sum = pieces_sum(&units, units.hash, m, mn);
@@ -870,6 +968,9 @@ uint32_t state_sum_rolling(unsigned frame, unsigned parts) {
         pieces_part(&units, frame % parts, parts, m, mn);
         pieces_part(&names, frame % parts, parts, m, mn);
     }
+    if (written) {
+        sums_write(frame, m, mn);
+    }
     return sum_others((uint32_t)(units.sum ^ units.sum >> 32) * 0x01000193u ^ (uint32_t)(names.sum ^ names.sum >> 32),
                       m, mn);
 }
@@ -878,12 +979,9 @@ uint32_t state_checksum(const STATE* s) {
     const void* m;
     size_t mn;
     uint32_t h;
-    int i, seen;
+    int seen, written;
     sums_init();
-    if (sums_left > 0 && sums_file == NULL && getenv("MVC2_STATE_SUMS") != NULL &&
-        s->frame >= (getenv("MVC2_STATE_SUMS_AT") != NULL ? strtoul(getenv("MVC2_STATE_SUMS_AT"), NULL, 10) : 0)) {
-        sums_file = fopen(getenv("MVC2_STATE_SUMS"), "w");
-    }
+    written = sums_wanted(s->frame);
     nl_matrices(&m, &mn);
     seen = undo && state_undo_changes(page_changed);
     if (!pieces_ok) {
@@ -915,37 +1013,10 @@ uint32_t state_checksum(const STATE* s) {
     if (check_every > 0 && s->frame % check_every == 0) {
         pieces_check(s->frame, m, mn);
     }
-    h = (uint32_t)(units.sum ^ units.sum >> 32) * 0x01000193u ^ (uint32_t)(names.sum ^ names.sum >> 32);
-    if (sums_file != NULL) {
-        uint32_t k;
-        fprintf(sums_file, "checksum frame %u\n", s->frame);
-        for (k = 0; k < units.n; k++) {
-            if (units.mark[k] != KEPT_NONE) {
-                fprintf(sums_file, "ram %04X %08X\n", (unsigned)k, (unsigned)units.hash[k]);
-            }
-        }
-        for (k = 0; k < names.n; k++) {
-            fprintf(sums_file, "name %08X %X %08X\n", (unsigned)syms[names.sym[k]].id, (unsigned)names.at[k],
-                    (unsigned)names.hash[k]);
-        }
-    }
-    for (i = 0; i < nregions; i++) {
-        const char* name = region[i].name;
-        if ((nsyms == 0 || strncmp(name, "program", 7) != 0) && strcmp(name, "ram") != 0 &&
-            strncmp(name, "sound", 5) != 0 && strncmp(name, "gd ", 3) != 0 && strcmp(name, "xm") != 0 &&
-            strcmp(name, "view_stack") != 0 && strcmp(name, "proj_stack") != 0) {
-            const unsigned char* d = (const unsigned char*)region[i].p;
-            h = hash_less(h, d, d, region[i].n, m, mn);
-            if (sums_file != NULL) {
-                fprintf(sums_file, "region %s %lu %08X\n", name, (unsigned long)region[i].n,
-                        (unsigned)hash_less(0, d, d, region[i].n, m, mn));
-                sums_words(d, region[i].n);
-            }
-        }
-    }
-    if (sums_file != NULL && --sums_left == 0) {
-        fclose(sums_file);
-        sums_file = NULL;
+    h = sum_others((uint32_t)(units.sum ^ units.sum >> 32) * 0x01000193u ^ (uint32_t)(names.sum ^ names.sum >> 32), m,
+                   mn);
+    if (written) {
+        sums_write(s->frame, m, mn);
     }
     return h;
 }

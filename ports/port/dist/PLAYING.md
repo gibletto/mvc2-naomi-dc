@@ -209,6 +209,7 @@ Two players over a LAN or the internet ([GekkoNet](https://github.com/HeatXD/Gek
 player 1 controls. Both need the same release and the data of the version the host plays. Both start from the
 game's own defaults, with no saves read or written, and the host's unlock and free play. F1, F2 and F9 are off while
 playing; Escape leaves.
+A New 3DS or New 2DS XL plays too, from its bottom screen's NETPLAY button (its `3DS.md`).
 
 **From the game:** F1, then **Netplay**:
 

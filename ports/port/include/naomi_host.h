@@ -140,6 +140,8 @@ extern void (*host_crumb)(const char* what);
 void host_divzero_install(void);    /* a division by zero gives 0, as SHC's code did */
 struct tm;
 void host_clock(struct tm* tm);
+extern uint32_t host_frame_us;      /* netplay: each frame's length for the game's timers, at the rate both agreed
+                                       (0, alone: the sound's, which a front may measure from its display) */
 /* netplay: the clock both sides read (seconds from 1970, UTC), and the saves they play with (the host's: NULL
    for none, so the game's defaults), none written */
 extern long long host_shared_clock;

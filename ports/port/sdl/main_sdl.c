@@ -84,6 +84,7 @@ static uint32_t pressed(int side) {
         { "start", JVS_START }, { "up", JVS_UP }, { "down", JVS_DOWN }, { "left", JVS_LEFT }, { "right", JVS_RIGHT },
         { "b1", JVS_B1 }, { "b2", JVS_B2 }, { "b3", JVS_B3 }, { "b4", JVS_B4 }, { "b5", JVS_B5 }, { "b6", JVS_B6 },
     };
+    static unsigned coin_at = ~0u;      /* a coin is one turn's: netplay's turns waiting for the other side read again */
     const char* p = getenv("MVC2_PRESS");
     uint32_t bits = 0;
     while (p != NULL && *p != 0) {
@@ -93,8 +94,10 @@ static uint32_t pressed(int side) {
         if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "switch") == 0) {
             switch_req = 1;
         }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "coin") == 0) {
+        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "coin") == 0 &&
+            coin_at != at) {
             coin_req = 1;
+            coin_at = at;
         }
         if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented >= at && presented < at + 5) {
             const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
@@ -1642,6 +1645,7 @@ int main(int argc, char** argv) {
                 net_debt -= 1;
                 net_held++;
                 pace();     /* a frame left out, as a front at a fixed rate does */
+                net_keep_coin(&input);
                 continue;
             }
             if (net_fixed && net_debt <= -1) {

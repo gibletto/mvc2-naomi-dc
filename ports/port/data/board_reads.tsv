@@ -44,3 +44,72 @@ shl35_02	-	#include "pl_char_old.h"	#include "pl_char.h"	1
 shl35_03	-	#include "pl_char_old.h"	#include "pl_char.h"	1
 pls09_04	-	#include "pl_char_old.h"	extern void pl_char_set( PLAYER_WORK *pl_w, Uint8 group, Uint8 no ) ; extern void ef_char_set2( PLAYER_WORK *ef_w, Uint8 group, Uint8 no, int frame ) ; extern void pl_char_set2( PLAYER_WORK *pl_w, Uint8 group, Sint8 no, Uint8 frame ) ;	1
 s_pl14	-	extern int pl_nml_atck_ck( PLAYER_WORK *pl_w );	extern Uint8 pl_nml_atck_ck( PLAYER_WORK *pl_w );	2
+shl09_02	shl09_02_trail_init	x = DOT_X( shl09_02_trail_ofs[ew->sub_type * 2] ) ;	x = DOT_X( ew->sub_type < 16 ? shl09_02_trail_ofs[ew->sub_type * 2] : shl09_02_shard_ofs[ew->sub_type * 2 - 32] ) ;	1
+shl09_02	shl09_02_trail_init	y = DOT_Y( shl09_02_trail_ofs[ew->sub_type * 2 + 1] ) ;	y = DOT_Y( ew->sub_type < 16 ? shl09_02_trail_ofs[ew->sub_type * 2 + 1] : shl09_02_shard_ofs[ew->sub_type * 2 - 31] ) ;	1
+shl12_00	-	static void shl12_00_main( PLAYER_WORK *ew );	static const union { Uint32 u ; Float f ; } shl12_00_pos_7 = { SH4(shl12_00_init) } ; static void shl12_00_main( PLAYER_WORK *ew );	1
+shl12_00	ef04_init	ew->pos.x += pos[ew->id] ;	ew->pos.x += ew->id < 7 ? pos[ew->id] : shl12_00_pos_7.f ;	1
+shl12_00	ef06_init	ew->pos.y += pos[ew->id] ;	ew->pos.y += ew->id < 7 ? pos[ew->id] : shl12_00_pos_7.f ;	1
+shl13_00	-	static void ef_flammeile_fade( PLAYER_WORK *ew );	static void ef_flammeile_fade( PLAYER_WORK *ew ); static void ef_mille_start( PLAYER_WORK *ew ); static void ef_mille_end( PLAYER_WORK *ew ); static void ef_mille_vanish( PLAYER_WORK *ew );	1
+shl13_00	ef_flammeile_move	ef_flammeile_fade,	ef_flammeile_fade, ef_mille_start, ef_mille_end, ef_mille_vanish,	1
+shl38_02	shl38_02_chain_main	hx = shl38_02_head_tbl[ew->dir * 2] ;	hx = ew->dir != 0xff ? shl38_02_head_tbl[ew->dir * 2] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	hy = shl38_02_head_tbl[ew->dir * 2 + 1] ;	hy = ew->dir != 0xff ? shl38_02_head_tbl[ew->dir * 2 + 1] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	tx = shl38_02_tail_tbl[ew->dir * 2] ;	tx = ew->dir != 0xff ? shl38_02_tail_tbl[ew->dir * 2] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	ty = shl38_02_tail_tbl[ew->dir * 2 + 1] ;	ty = ew->dir != 0xff ? shl38_02_tail_tbl[ew->dir * 2 + 1] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	ox = shl38_02_ofs_tbl[ew->dir * 2] ;	ox = ew->dir != 0xff ? shl38_02_ofs_tbl[ew->dir * 2] : 0.0f ;	1
+shl38_02	shl38_02_chain_main	ew->pos.y += shl38_02_ofs_tbl[ew->dir * 2 + 1] ;	ew->pos.y += ew->dir != 0xff ? shl38_02_ofs_tbl[ew->dir * 2 + 1] : 0.0f ;	1
+shock_ef	-	static MOTION shock_a1_key[] = {	static MOTION shock_a1_key[] = { [3] = { 0, 0.0f }, [0] =	1
+shock_ef	-	static MOTION shock_b1_key[] = {	static MOTION shock_b1_key[] = { [3] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_c1_key[] = {	static MOTION shock_c1_key[] = { [3] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_a2_key[] = {	static MOTION shock_a2_key[] = { [2] = { 0, 0.0f }, [0] =	1
+shock_ef	-	static MOTION shock_b2_key[] = {	static MOTION shock_b2_key[] = { [4] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_c2_key[] = {	static MOTION shock_c2_key[] = { [2] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_a3_key[] = {	static MOTION shock_a3_key[] = { [2] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_b3_key[] = {	static MOTION shock_b3_key[] = { [2] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_c3_key[] = {	static MOTION shock_c3_key[] = { [2] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_a4_key[] = {	static MOTION shock_a4_key[] = { [2] = { 0, 0.0f }, [0] =	1
+shock_ef	-	static MOTION shock_b4_key[] = {	static MOTION shock_b4_key[] = { [5] = { 0, 1.0f }, [0] =	1
+shock_ef	-	static MOTION shock_c4_key[] = {	static MOTION shock_c4_key[] = { [2] = { 0, 1.0f }, [0] =	1
+hit_mark	-	static MOTION hit_mark_scale_y_tbl[3] = { { 0, 1.0f }, { 5, 0.12f }, { 9, 0.12f } } ;	static MOTION hit_mark_scale_y_tbl[4] = { { 0, 1.0f }, { 5, 0.12f }, { 9, 0.12f }, { 0, 1.0f } } ;	1
+hit_mark	-	static MOTION hit_mark_scale_z_tbl[3] = { { 0, 1.0f }, { 5, 1.0f }, { 9, 7.0f } } ;	static MOTION hit_mark_scale_z_tbl[4] = { { 0, 1.0f }, { 5, 1.0f }, { 9, 7.0f }, { 0, 0.0f } } ;	1
+scr	-	static Sint32 path0_time[] = {	static Sint32 path0_time[] = { [40] = 1091557130, [0] =	1
+scr	-	static Sint32 path1_time[] = {	static Sint32 path1_time[9] = {	1
+scr	-	static Sint32 path2_time[] = {	static Sint32 path2_time[3] = {	1
+scr	-	static Sint32 path4_time[] = {	static Sint32 path4_time[3] = {	1
+scr	-	static Float path0_pos[] = {	static Float path0_pos[240] = {	1
+scr	-	static Float path2_pos[] = {	static Float path2_pos[12] = {	1
+scr	-	static Float path0_turn[] = {	static Float path0_turn[] = { [234] = 1e-44f, 1.4e-43f, 2.1e-44f, 4.2e-44f, 2.1e-44f, 1.7e-44f, [0] =	1
+scr	-	static Float *path_pos_tbl[5] = { path0_pos, path1_pos, path2_pos, path3_pos, path4_pos } ;	static Float *path_pos_tbl[5] = { path0_pos, path1_pos, path2_pos, path3_pos, path4_pos } ; static const union { Uint32 u[6] ; Float f[6] ; } path4_pos_6 = { { SH4(exc_no) + 0x4, SH4(exc_no) + 0x7F4, SH4(exc_no) + 0x994, SH4(exc_no) + 0x9E4, SH4(exc_no) + 0xF64, SH4(exc_no) + 0xA4 } } ;	1
+scr	scr_demo_move	pos += scr_work.scr_routine[2] * 6 ;	pos += scr_work.scr_routine[2] * 6 ; if( pos == path4_pos + 6 ) pos = ( Float * )path4_pos_6.f ;	1
+at02_scene	-	static AT02_KEY_ANG at02_key_k04[4] = {	static struct { AT02_KEY_ANG k04[4], k05[4] ; AT02_KEY_SCL k06[15] ; } at02_key_run = { { { 0, 0 }, { 150, 180 }, { 270, 360 }, { -1, 360 } }, { { 0, 0 }, { 150, -180 }, { 270, -360 }, { -1, -360 } }, { { 0, 45, { 3.0f, 1.0f } }, { 60, -135, { 2.0f, 2.0f } }, { 120, -315, { 3.0f, 3.0f } }, { 240, -630, { 3.0f, 3.0f } }, { 360, -945, { 2.0f, 2.0f } }, { -1, -630, { 3.0f, 3.0f } }, { 0, 45, { 1.8f, 1.8f } }, { 30, -45, { 2.4f, 2.4f } }, { 60, -135, { 3.0f, 3.0f } }, { 120, -315, { 1.0f, 1.0f } }, { 180, -450, { 3.0f, 3.0f } }, { 260, -720, { 2.0f, 2.0f } }, { 320, -855, { 3.0f, 1.0f } }, { 380, -990, { 6.0f, 6.0f } }, { -1, -630, { 3.0f, 3.0f } } } } ; static AT02_KEY_ANG at02_key_k04[4] = {	1
+at02_scene	-	at02_key_k04, 3 }	at02_key_run.k04, 3 }	1
+at02_scene	-	at02_key_k05, 4 }	at02_key_run.k05, 4 }	1
+s_pl0c	-	static Sint16 sp_ofs_tbl[72] = {	static Sint16 sp_ofs_tbl[106] = { [104] = 2048, 768, [0] =	1
+pls09_00	-	static Sint16 pls09_00_x_tbl[8] = { -24, -8, 8, 24, -24, -10, -10, 24 } ;	static Sint16 pls09_00_x_tbl[9] = { -24, -8, 8, 24, -24, -10, -10, 24, 21845 } ;	1
+pls03_02	-	static PLS03_02_POS pls03_02_pos[9][4] = {	static const union { Uint32 w[6] ; PLS03_02_POS p[4] ; } pls03_02_pos_80 = { { SH4(shl3a_01_mode_hop), SH4(shl3a_01_mode_wait), SH4(shl3a_01_mode_get_up), SH4(shl3a_01_mode_land), SH4(shl3a_01_mode_drop), SH4(shl3a_01_mode_land_item) } } ; static PLS03_02_POS pls03_02_pos[9][4] = {	1
+pls03_02	pls03_02_getup_move	pls03_02_pos[pl_w->cg_type][ew->sub_type]	( pl_w->cg_type != -128 ? pls03_02_pos[pl_w->cg_type] : pls03_02_pos_80.p )[ew->sub_type]	4
+s_pl0a	nml_move_steps	static Float step_tbl[] = { 0.0f, -DOT_X( 8.0f ), -DOT_X( 8.0f ), -DOT_X( 16.0f ), -80.0f } ;	static Float step_tbl[] = { 0.0f, -DOT_X( 8.0f ), -DOT_X( 8.0f ), -DOT_X( 16.0f ), -80.0f } ; static const union { Uint32 u[13] ; Float f[13] ; } step_tbl_5 = { { SH4(nml_move_steps) - 0x1A6, SH4(nml_move_steps) - 0x330, SH4(nml_move_steps) - 0x1BE, SH4(nml_move_steps) + 0x10E, SH4(nml_move_steps) + 0x28C, SH4(nml_move_steps) + 0x2CE, SH4(nml_move_steps) + 0x34C, SH4(nml_move_steps) + 0x3EC, SH4(nml_move_steps) + 0x42E, SH4(nml_move_steps) + 0x4AC, SH4(nml_move_steps) + 0x54C, SH4(nml_move_steps) + 0x5D0, SH4(nml_move_steps) + 0x6A0 } } ;	1
+s_pl0a	nml_move_steps	spd = step_tbl[( int )spd] ;	spd = ( int )spd < 5 || ( int )spd > 17 ? step_tbl[( int )spd] : step_tbl_5.f[( int )spd - 5] ;	1
+hit_mark_clash	-	static const Float clash_fade_tbl[6] = { 0.0f, 0.5f, 1.0f, 1.0f, 0.5f, 0.0f, } ;	static const Float clash_fade_tbl[7] = { 0.0f, 0.5f, 1.0f, 1.0f, 0.5f, 0.0f, } ;	1
+cont_ef1	-	static const Float cont_ef1_x_tbl[9] = { -173.03f, -144.95f, -120.66f, -94.88f, -69.44f, -44.11f, -18.9f, 6.99f, 31.74f } ;	static const Float cont_ef1_x_tbl[10] = { -173.03f, -144.95f, -120.66f, -94.88f, -69.44f, -44.11f, -18.9f, 6.99f, 31.74f, 56.83f } ;	1
+em_script	cmd_start	return cmd_start_jmp[*p]( pl_w, sc ) ;	return ( *p < 128 ? cmd_start_jmp[*p] : cmd_move_jmp[*p - 128] )( pl_w, sc ) ;	1
+em_script	-	static Uint8 cmd_size_tbl[128] = {	static Uint8 cmd_size_tbl[256] = { [128] = 64, 0, 64, 0, 64, 0, 64, 0, 64, 0, 64, 0, 64, 0, 64, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 64, 0, 64, 0, 80, 0, 80, 0, 80, 0, 80, 0, 96, 0, 96, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 80, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 96, 0, 112, 0, 112, 0, 112, 0, 112, 0, 112, 0, 112, 0, 112, 0, 112, 0, 80, 0, 80, 0, 96, 0, 96, 0, 96, 0, 96, 0, 112, 0, 112, 0, [0] =	1
+shl18_03	shl18_03_part_pos	shl18_03_ofs_tbl[shl18_03_lw->anm_no]	( shl18_03_lw->anm_no >= 0 ? shl18_03_ofs_tbl[shl18_03_lw->anm_no] : ( Sint16 )( SH4(shl18_03_p_free) >> 16 ) )	2
+s_pl22	-	static Uint16 com_shungoku[] = { 4, COM_GROUND | COM_HYPER, pl22_sp_shungoku, 0, KEY_LP, KEY_LP, KEY_FORWARD, KEY_LK } ;	static Uint16 com_shungoku[] = { 4, COM_GROUND | COM_HYPER, pl22_sp_shungoku, 0, KEY_LP, KEY_LP, KEY_FORWARD, KEY_LK, KEY_HP } ;	1
+dm0f_mode8_sheet	-	void dm0f_mode8_sheet_move( PLAYER_WORK *w ) ;	static RANK_DATA *rank_sa_at( int n ) { return n >= 0 ? &rank_sa[n] : ( RANK_DATA * )( &training_work + 1 ) + n ; } static RANK_DATA *rank_score_at( int n ) { return n >= 0 ? &rank_score[n] : ( RANK_DATA * )( &vms_work + 1 ) + n ; } void dm0f_mode8_sheet_move( PLAYER_WORK *w ) ;	1
+dm0f_mode8_sheet	-	rank_sa[Sys->r_no_6 + w->timer1]	rank_sa_at( Sys->r_no_6 + w->timer1 )[0]	15
+dm0f_mode8_sheet	-	rank_sa[Sys->r_no_6 + fw->timer1]	rank_sa_at( Sys->r_no_6 + fw->timer1 )[0]	1
+dm0f_mode8_sheet	-	rank_sa[Sys->r_no_6 + w->master_w->timer1]	rank_sa_at( Sys->r_no_6 + w->master_w->timer1 )[0]	1
+dm0f_mode8_sheet	-	rank_score[Sys->r_no_6 + w->timer1]	rank_score_at( Sys->r_no_6 + w->timer1 )[0]	15
+dm0f_mode8_sheet	-	rank_score[Sys->r_no_6 + fw->timer1]	rank_score_at( Sys->r_no_6 + fw->timer1 )[0]	1
+dm0f_mode8_sheet	-	rank_score[Sys->r_no_6 + w->master_w->timer1]	rank_score_at( Sys->r_no_6 + w->master_w->timer1 )[0]	1
+gauge	vital_flash_main	ew->pos = gauge_flash_pos_tbl[( pl_w->pl_no << 1 ) + pl_w->team_no - 1] ;	ew->pos = ( pl_w->pl_no << 1 ) + pl_w->team_no ? gauge_flash_pos_tbl[( pl_w->pl_no << 1 ) + pl_w->team_no - 1] : gauge_unit_vec ;	1
+nage_nuke	-	static Float nage_nuke_fade0_tbl[15] = {	static Float nage_nuke_fade0_tbl[16] = {	1
+nage_nuke	-	static Float nage_nuke_fade2_tbl[15] = {	static Float nage_nuke_fade2_tbl[16] = {	1
+pls13_00	-	static void pls13_00_t7_stay( PLAYER_WORK *ew );	static void pls13_00_t7_stay( PLAYER_WORK *ew ); static void pls13_00_t8_fall( PLAYER_WORK *ew ); static void pls13_00_t8_stay( PLAYER_WORK *ew );	1
+pls13_00	pls13_00_t7_move	pls13_00_t7_fly, pls13_00_t7_stay,	pls13_00_t7_fly, pls13_00_t7_stay, pls13_00_t8_fall, pls13_00_t8_stay,	1
+s_pl08	-	static void catch3_throw( PLAYER_WORK *pl_w );	static void catch3_throw( PLAYER_WORK *pl_w ); static void hold( PLAYER_WORK *pl_w );	1
+s_pl08	catch3	catch3_init, catch3_throw,	catch3_init, catch3_throw, hold,	1
+pls2c_00	-	static void pls2c_00_init( PLAYER_WORK *ew )	void pls2c_00_init( PLAYER_WORK *ew )	2
+pls2c_00	-	static void pls2c_00_move( PLAYER_WORK *ew )	void pls2c_00_move( PLAYER_WORK *ew )	2
+pls2b_06	-	static void pls2b_06_appear_move( PLAYER_WORK *ew, PLAYER_WORK *pl_w );	static void pls2b_06_appear_move( PLAYER_WORK *ew, PLAYER_WORK *pl_w ); extern void pls2c_00_init( PLAYER_WORK *ew ); extern void pls2c_00_move( PLAYER_WORK *ew );	1
+pls2b_06	pls2b_06_appear	pls2b_06_appear_init, pls2b_06_appear_move,	pls2b_06_appear_init, pls2b_06_appear_move, ( void ( * )( PLAYER_WORK *, PLAYER_WORK * ) )pls2c_00_init, ( void ( * )( PLAYER_WORK *, PLAYER_WORK * ) )pls2c_00_move,	1

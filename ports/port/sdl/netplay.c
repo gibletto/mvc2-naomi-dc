@@ -123,24 +123,28 @@ static void front_tell(const char* text) {
     net_said(text, back_to_game);
 }
 
-/* the hunt script's writes before the frame, to be written again each time it is run */
+/* the hunt script's writes before the frame (on any of its turns: a session may wait on one), to be written again
+   each time it is run */
 static void keep(unsigned f) {
-    int k = (int)(f % 128);
-    pokes[k].frame = f;
-    pokes[k].n = 0;
-    if (hunt_npokes > pokes[k].most) {
-        HUNT_POKE* more = realloc(pokes[k].p, (size_t)hunt_npokes * sizeof *more);
+    int k = (int)(f % 128), n;
+    if (pokes[k].frame != f) {
+        pokes[k].frame = f;
+        pokes[k].n = 0;
+    }
+    n = pokes[k].n + hunt_npokes;
+    if (n > pokes[k].most) {
+        HUNT_POKE* more = realloc(pokes[k].p, (size_t)n * sizeof *more);
         if (more == NULL) {
             host_log("netplay: no memory for the script's writes");
             return;
         }
         pokes[k].p = more;
-        pokes[k].most = hunt_npokes;
+        pokes[k].most = n;
     }
     if (hunt_npokes > 0) {
-        memcpy(pokes[k].p, hunt_pokes, (size_t)hunt_npokes * sizeof *hunt_pokes);
+        memcpy(pokes[k].p + pokes[k].n, hunt_pokes, (size_t)hunt_npokes * sizeof *hunt_pokes);
     }
-    pokes[k].n = hunt_npokes;
+    pokes[k].n = n;
     hunt_npokes = 0;
 }
 

@@ -45,6 +45,7 @@ size_t board_stack_save(void* to);
 void board_stack_load(const void* from, size_t n);
 const HOST_PROGRAM* board_program(void);
 extern int board_resim;                 /* frames run again after a load: none drawn */
+extern unsigned board_runs;             /* frames run, again or not (not in the state) */
 extern int board_flush;                 /* denormals flushed to zero: -1 as MVC2_FLUSH says (on unless 0) */
 
 /* one of the game's names in its program's data or bss (port/tools/state_syms.py), for a checksum that every host
@@ -105,6 +106,8 @@ double state_ticks_ms(uint64_t t);
 typedef struct STATE STATE;
 
 int state_init(void);                   /* once the game runs: 0 if its state can't be kept */
+void state_close(void);                 /* a delay-based session over: its sums let go, so that the next state_init
+                                           starts again (on either program); an undo log stays for the run */
 STATE* state_new(void);
 void state_save(STATE* s);
 void state_load(const STATE* s);

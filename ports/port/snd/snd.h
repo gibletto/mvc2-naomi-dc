@@ -39,6 +39,7 @@ typedef void (*SND_WORK)(int a, int b);
 void snd_set_defer(int (*fn)(SND_WORK work, int a, int b));
 int snd_defer(SND_WORK work, int a, int b);
 void s3l_stage(void);                       /* s3l.c, for snd_prepare: the streams' next data read ahead */
+int32_t snd_stream_request(uint32_t request);   /* a stream's request to the driver, whatever frame the game is in */
 
 /* what is mixed after the AICA (the Dreamcast's ADX music): made by snd_prepare, on the game's thread */
 typedef void (*SND_MIXER)(int16_t* buf, int n);

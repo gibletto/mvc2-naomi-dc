@@ -23,15 +23,17 @@
 #include "dip_lz.h"
 #include "hires_lz.h"
 #include "lores_lz.h"
+#include "netplay_lz.h"
+#include "leave_lz.h"
 #include "test_mode.h"
+#ifdef MVC2_NETPLAY
+#include "net_play.h"
+#endif
 
 volatile int ctr_bottom_lost;
 
-enum { BUTTON_W = 116, BUTTON_H = 29, DIM = 110 };
-enum { B_SCALE, B_VERSION, B_CONTROLS, B_UNLOCK, B_DIP, B_WIDE, BUTTONS };
-static struct {
-    int x, y;
-} place[BUTTONS] = { { 28, 84 }, { 176, 84 }, { 28, 137 }, { 102, 190 }, { 176, 137 }, { 28, 190 } };
+enum { BUTTON_W = 116, BUTTON_H = 29, DIM = 110, LEFT_X = 28, MID_X = 102, RIGHT_X = 176 };
+enum { B_SCALE, B_VERSION, B_CONTROLS, B_UNLOCK, B_DIP, B_WIDE, B_NET, BUTTONS };
 
 static int shown;           /* the screen is ours: drawn once, and again only when it changes */
 static int pressed = -1;    /* the button under a touch held */
@@ -51,14 +53,54 @@ static int arcade(void) {
     return strstr(game_title(), "Dreamcast") == NULL;
 }
 
+static int netplay(void) {
+#ifdef MVC2_NETPLAY
+    return net_on();
+#else
+    return 0;
+#endif
+}
+
+/* in netplay only the picture's buttons and LEAVE: the others would stop this side's game */
 static int visible(int b) {
+    if (b == B_NET) {
+#ifdef MVC2_NETPLAY
+        return 1;
+#else
+        return 0;
+#endif
+    }
+    if (netplay() && b != B_SCALE && b != B_WIDE) {
+        return 0;
+    }
     return b == B_WIDE ? wide >= 0 : (b != B_CONTROLS && b != B_DIP) || arcade();
+}
+
+/* the shown buttons in order, two to a row and one left over in the middle, closer with four rows; in netplay LEAVE
+   in the last row, below the session's line */
+static int place(int b, int* y) {
+    static const int order[BUTTONS] = { B_SCALE, B_VERSION, B_CONTROLS, B_DIP, B_WIDE, B_UNLOCK, B_NET };
+    int i, n = 0, all = 0;
+    for (i = 0; i < BUTTONS; i++) {
+        if (order[i] == b) {
+            n = all;
+        }
+        all += visible(order[i]);
+    }
+    if (netplay() && b == B_NET) {
+        *y = 190;
+        return MID_X;
+    }
+    all -= netplay();
+    *y = all > 6 ? 70 + n / 2 * 41 : 84 + n / 2 * 53;
+    return n == all - 1 && n % 2 == 0 ? MID_X : n % 2 ? RIGHT_X : LEFT_X;
 }
 
 static int at_button(int x, int y) {
     int b;
     for (b = 0; b < BUTTONS; b++) {
-        if (visible(b) && x >= place[b].x && x < place[b].x + BUTTON_W && y >= place[b].y && y < place[b].y + BUTTON_H) {
+        int py, px = place(b, &py);
+        if (visible(b) && x >= px && x < px + BUTTON_W && y >= py && y < py + BUTTON_H) {
             return b;
         }
     }
@@ -89,10 +131,40 @@ static u32 get(const u16* fb, int x, int y) {
     return (u32)(p >> 11) << 19 | (u32)(p >> 5 & 0x3F) << 10 | (u32)(p & 0x1F) << 3;
 }
 
+/* the console's 8x8 font, in colour c with a dark shadow */
+void ctr_ui_text(u16* fb, int x, int y, const char* s, u32 c) {
+    const ConsoleFont* font = &consoleGetDefault()->font;
+    for (; *s != 0; s++, x += 8) {
+        int ch = (unsigned char)*s - font->asciiOffset, r, b;
+        if (ch < 0 || ch >= font->numChars) {
+            continue;
+        }
+        for (r = 0; r < 8; r++) {
+            u8 bits = font->gfx[ch * 8 + r];
+            for (b = 0; b < 8; b++) {
+                if (bits & (0x80 >> b) && x + b + 1 < 320 && y + r + 1 < 240) {
+                    put(fb, x + b + 1, y + r + 1, 0);
+                    put(fb, x + b, y + r, c);
+                }
+            }
+        }
+    }
+}
+
+/* a box dimmed, or filled with c */
+void ctr_ui_panel(u16* fb, int x0, int y0, int w, int h, u32 c) {
+    int x, y;
+    for (y = y0; y < y0 + h; y++) {
+        for (x = x0; x < x0 + w; x++) {
+            put(fb, x, y, c != 0 ? c : (get(fb, x, y) >> 2 & 0x3F3F3F));
+        }
+    }
+}
+
 static u16* back;   /* the background, as the screen has it */
 
 /* the background, made once; 0 when there is no memory for it */
-static int draw_back(u16* fb) {
+int ctr_ui_back(u16* fb) {
     if (back == NULL) {
         u16* bg = ctr_art_unpack(options_bg_lz, options_bg_lz_size, 512 * 256 * 2);     /* RGB565 */
         int x, y;
@@ -126,25 +198,42 @@ static void draw_button(u16* fb, int b, int dim) {
         const unsigned int* size;
     } art[] = { { native_lz, &native_lz_size }, { stretch_lz, &stretch_lz_size }, { switch_lz, &switch_lz_size },
                 { controls_lz, &controls_lz_size }, { unlock_lz, &unlock_lz_size },
-                { dip_lz, &dip_lz_size }, { lores_lz, &lores_lz_size }, { hires_lz, &hires_lz_size } };
-    int i = b == B_SCALE ? stretch : b == B_WIDE ? 6 + wide : b + 1, x, y;
+                { dip_lz, &dip_lz_size }, { lores_lz, &lores_lz_size }, { hires_lz, &hires_lz_size },
+                { netplay_lz, &netplay_lz_size }, { leave_lz, &leave_lz_size } };
+    int i = b == B_SCALE ? stretch : b == B_WIDE ? 6 + wide : b == B_NET ? 8 + netplay() : b + 1, x, y;
+    int py, px0 = place(b, &py);
     u32* px = ctr_art_unpack(art[i].lz, *art[i].size, 128 * 32 * 4);
     if (px == NULL) {
         return;
     }
     for (x = 0; x < BUTTON_W; x++) {
         for (y = 0; y < BUTTON_H; y++) {
-            int sx = place[b].x + x, sy = place[b].y + y;
+            int sx = px0 + x, sy = py + y;
             put(fb, sx, sy, blend(get(fb, sx, sy), px[ctr_art_texel(x, y, 128)], dim));
         }
     }
     free(px);
 }
 
+/* netplay's line across the screen, over its own piece of the background */
+enum { NET_Y = 146, NET_H = 20 };
+static char net_text[48];
+
+static void draw_net(u16* fb) {
+    int x, len = (int)strlen(net_text);
+    for (x = 0; x < 320; x++) {
+        memcpy(&fb[x * 240 + 240 - NET_Y - NET_H], &back[x * 240 + 240 - NET_Y - NET_H], NET_H * 2);
+    }
+    if (len > 0) {
+        ctr_ui_panel(fb, 8, NET_Y, 304, NET_H, 0);
+        ctr_ui_text(fb, 160 - len * 4, NET_Y + 6, net_text, 0xFFFFFF);
+    }
+}
+
 static void draw(void) {
     u16* fb = ctr_art_bottom();
     int b;
-    if (!draw_back(fb)) {
+    if (!ctr_ui_back(fb)) {
         consoleClear();
         printf("Marvel vs. Capcom 2\n\nSELECT coin, SELECT+START other version\nSELECT+B quit\n"
                "SELECT+Y the sound's channels to the log\n");
@@ -156,15 +245,18 @@ static void draw(void) {
             draw_button(fb, b, b == pressed || (b == B_UNLOCK && host_unlock) ? DIM : 256);
         }
     }
+    if (netplay()) {
+        draw_net(fb);
+    }
     ctr_art_flush();
     shown = 1;
 }
 
 /* one button again over its own piece of the background */
 static void redraw_button(u16* fb, int b) {
-    int x;
-    for (x = place[b].x; x < place[b].x + BUTTON_W; x++) {
-        memcpy(&fb[x * 240 + 240 - place[b].y - BUTTON_H], &back[x * 240 + 240 - place[b].y - BUTTON_H], BUTTON_H * 2);
+    int x, py, px = place(b, &py);
+    for (x = px; x < px + BUTTON_W; x++) {
+        memcpy(&fb[x * 240 + 240 - py - BUTTON_H], &back[x * 240 + 240 - py - BUTTON_H], BUTTON_H * 2);
     }
     draw_button(fb, b, b == pressed || (b == B_UNLOCK && host_unlock) ? DIM : 256);
 }
@@ -246,32 +338,12 @@ uint32_t ctr_options_keys(uint32_t held) {
     return bits;
 }
 
-/* the console's 8x8 font, in colour c with a dark shadow */
-static void text(u16* fb, int x, int y, const char* s, u32 c) {
-    const ConsoleFont* font = &consoleGetDefault()->font;
-    for (; *s != 0; s++, x += 8) {
-        int ch = (unsigned char)*s - font->asciiOffset, r, b;
-        if (ch < 0 || ch >= font->numChars) {
-            continue;
-        }
-        for (r = 0; r < 8; r++) {
-            u8 bits = font->gfx[ch * 8 + r];
-            for (b = 0; b < 8; b++) {
-                if (bits & (0x80 >> b) && x + b + 1 < 320 && y + r + 1 < 240) {
-                    put(fb, x + b + 1, y + r + 1, 0);
-                    put(fb, x + b, y + r, c);
-                }
-            }
-        }
-    }
-}
-
 enum { ROW_Y = 64, ROW_H = 18, ROWS_X = 40, ROWS_W = 240 };
 
 static void draw_controls(int chosen) {
     u16* fb = ctr_art_bottom();
     int i, x, y;
-    draw_back(fb);
+    ctr_ui_back(fb);
     for (y = ROW_Y - 6; y < ROW_Y + ACTIONS * ROW_H + 4; y++) {
         for (x = ROWS_X - 8; x < ROWS_X + ROWS_W + 8; x++) {
             int in = y >= ROW_Y + chosen * ROW_H - 5 && y < ROW_Y + chosen * ROW_H + 13;
@@ -281,11 +353,11 @@ static void draw_controls(int chosen) {
     }
     for (i = 0; i < ACTIONS; i++) {
         u32 c = i == chosen ? 0xFFFFFF : 0xFFE040;
-        text(fb, ROWS_X, ROW_Y + i * ROW_H, actions[i].name, c);
-        text(fb, ROWS_X + ROWS_W - 8 * (int)strlen(pad[keys[i]].name), ROW_Y + i * ROW_H, pad[keys[i]].name, c);
+        ctr_ui_text(fb, ROWS_X, ROW_Y + i * ROW_H, actions[i].name, c);
+        ctr_ui_text(fb, ROWS_X + ROWS_W - 8 * (int)strlen(pad[keys[i]].name), ROW_Y + i * ROW_H, pad[keys[i]].name, c);
     }
-    text(fb, 24, 186, "Choose a row, then press a button", 0xFFFFFF);
-    text(fb, 24, 202, "START done   SELECT the first ones", 0xFFFFFF);
+    ctr_ui_text(fb, 24, 186, "Choose a row, then press a button", 0xFFFFFF);
+    ctr_ui_text(fb, 24, 202, "START done   SELECT the first ones", 0xFFFFFF);
     ctr_art_flush();
 }
 
@@ -352,7 +424,7 @@ static void draw_test(void) {
         for (x = 0; x < TM_COLS; x++) {
             char c[2] = { s->ch[y][x], 0 };
             if (c[0] != ' ') {
-                text(fb, x * 8, y * 8, c, s->color[y][x]);
+                ctr_ui_text(fb, x * 8, y * 8, c, s->color[y][x]);
             }
         }
     }
@@ -388,10 +460,24 @@ void ctr_options_show(void) {
             stretch = strcmp(getenv("MVC2_STRETCH"), "0") != 0;
         }
         wide = ctr_render_wide();
-        place[B_UNLOCK].x = wide >= 0 ? 176 : 102;
     }
     pressed = -1;
+    if (!netplay()) {
+        net_text[0] = 0;
+    }
     draw();
+}
+
+/* drawn now when it changed */
+void ctr_options_net(const char* s) {
+    if (strcmp(s, net_text) == 0) {
+        return;
+    }
+    snprintf(net_text, sizeof net_text, "%s", s);
+    if (shown && back != NULL) {
+        draw_net(ctr_art_bottom());
+        ctr_art_flush();
+    }
 }
 
 /* a button acts when the touch on it is let go (steadied, ctr_touch); the screens it opens hold the game until they
@@ -442,6 +528,9 @@ int ctr_options_input(void) {
                 config_set("unlock", "all");
                 act = OPT_RESTART;
             }
+            break;
+        case B_NET:
+            act = netplay() ? OPT_LEAVE : OPT_NET;
             break;
         }
     }

@@ -157,7 +157,8 @@ static void read_end(const char* what, uint64_t t0, size_t bytes) {
 }
 
 /* MVC2_GD_ASYNC=1: gdFsReqRd32's reads done on ctr_stream.c's reader, the handle READ for the frames a drive of
-   GD_RATE bytes a second would take, so that the game's loader (am_load.c) keeps its frames going as a file is read */
+   GD_RATE bytes a second would take, so that the game's loader (am_load.c) keeps its frames going as a file is read.
+   Not in netplay, where both sides' reads must be complete in the same frame: at once, as the PC's */
 #define GD_RATE (4u << 20)
 static unsigned gd_seek;    /* frames before a read's first byte, MVC2_GD_SEEK (5) */
 static int async_on = -1;
@@ -171,7 +172,7 @@ static uint32_t async_bytes;
 static int gd_async(void) {
     if (async_on < 0) {
         const char* e = getenv("MVC2_GD_SEEK");
-        async_on = getenv("MVC2_GD_ASYNC") != NULL && atoi(getenv("MVC2_GD_ASYNC")) != 0;
+        async_on = getenv("MVC2_GD_ASYNC") != NULL && atoi(getenv("MVC2_GD_ASYNC")) != 0 && host_frame_us == 0;
         gd_seek = e != NULL && atoi(e) >= 0 ? (unsigned)atoi(e) : 5;
         if (async_on) {
             host_log("gd: the game's requested reads done on another thread (MVC2_GD_ASYNC), a read's first byte "

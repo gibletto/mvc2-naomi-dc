@@ -27,10 +27,29 @@ typedef struct {
 int ctr_touch(CTR_TOUCH* s, int (*at)(const void* ctx, int x, int y), const void* ctx, int* act);
 
 /* the options on the bottom screen while the game runs (ctr_options.c) */
-enum { OPT_NONE, OPT_SWITCH, OPT_RESTART };
+enum { OPT_NONE, OPT_SWITCH, OPT_RESTART, OPT_NET, OPT_LEAVE };
 void ctr_options_show(void);                            /* after a start or a switch */
 int ctr_options_input(void);                            /* each frame, after hidScanInput: OPT_ */
 uint32_t ctr_options_keys(uint32_t held);               /* the 3DS's buttons as the player's (JVS_) */
+void ctr_options_net(const char* text);                 /* a netplay session's line, in place of the other buttons */
+/* their look, for the other screens there */
+int ctr_ui_back(uint16_t* fb);                          /* the background: 0 when there is no memory for it */
+void ctr_ui_panel(uint16_t* fb, int x, int y, int w, int h, uint32_t c);   /* a box dimmed (0), or filled with c */
+void ctr_ui_text(uint16_t* fb, int x, int y, const char* s, uint32_t c);   /* the console's 8x8 font */
+void ctr_shot_bottom(const char* name);                 /* the bottom screen as drawn, saved (tests) */
+
+/* netplay (ctr_net.c), delay-based, and its screens (ctr_netmenu.c) */
+#include "naomi_input.h"
+int ctr_net_start(void);                                /* before the game starts: 0 when asked for and not started */
+const char* ctr_net_unable(void);                       /* why this console can't, or NULL */
+void ctr_net_choose(const char* flag, const char* value);   /* the page's choice: --host PORT, --join lan|CODE|IP:PORT */
+int ctr_net_chosen(void);                               /* and its session started, as ctr_net_start */
+const char* ctr_net_why(void);                          /* why the last one ended or couldn't start, or "" */
+int ctr_net_frame(HOST_INPUT* in, int test_run);        /* a turn of the session: 1 when a frame of the game ran */
+void ctr_net_end(void);                                 /* the session's counts logged, and all let go */
+int ctr_netmenu(const char* said);                      /* the Netplay page, said shown first: 1 a session chosen */
+int ctr_netmenu_lobby(void);                            /* the connecting screen, each few ms: 0 when cancelled */
+int ctr_netmenu_scripted(void);                         /* MVC2_NET_MENU's steps work the screens */
 
 #define CTR_HOME "sdmc:/3ds/mvc2"
 #ifdef OLD_3DS_TEST

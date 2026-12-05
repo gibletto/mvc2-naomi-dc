@@ -23,8 +23,9 @@ option(MVC2_SDL3 "the PC front end on SDL3, with the GPU renderer (OFF: SDL2)" O
 # the MiSTer (DE10-Nano, 32-bit ARM Linux): no SDL, its own front end (port/mister), drawn on the Pinedra GPU core by
 # its OpenGL (rd_gl1), its libGL.so.1 loaded at run time, so linked dynamically
 option(MVC2_MISTER "the MiSTer front end" OFF)
-# two players over UDP with rollback (port/sdl/netplay.c, GekkoNet in port/ext/gekkonet: C++20)
-option(MVC2_NETPLAY "the PC front end's netplay" ON)
+# two players over UDP with rollback or delay-based (port/net, GekkoNet in port/ext/gekkonet: C++20), on the PC, Linux
+# and the MiSTer; delay-based alone on the 3DS
+option(MVC2_NETPLAY "netplay (PC, Linux, MiSTer and 3DS)" ON)
 # Linux: netplay's code (port/net, GekkoNet, the relay) with ASan and UBSan, the game's own C without, for
 # tools/maint/net_attack.sh
 option(MVC2_NET_SAN "netplay's code with ASan and UBSan (Linux, tests)" OFF)
@@ -131,6 +132,12 @@ if(MVC2_CHECK)
     list(APPEND GAME_OPTIONS -fsanitize=float-cast-overflow,shift-exponent,bounds,integer-divide-by-zero
          -fsanitize-recover=all)
 endif()
+# a gap after each of the game's tables and a check at each read, logged to tables.log (port/naomi/host_tables.c)
+option(MVC2_CHECK_TABLES "the game's C with a gap after each table, to find reads past one" OFF)
+if(MVC2_CHECK_TABLES)
+    list(APPEND GAME_OPTIONS -g -fsanitize=kernel-address --param=asan-instrumentation-with-call-threshold=0
+         --param=asan-globals=1 --param=asan-stack=0 --param=asan-kernel-mem-intrinsic-prefix=1)
+endif()
 option(MVC2_FMAC "the sums SHC fused into one FMAC rounded once, as on the board (OFF: a multiply and an add, as Flycast Dojo plays Fightcade's replays)" ON)
 option(MVC2_PSP_ORDER "PSP: the busiest routines together at the start of the program's code" ON)
 set(MVC2_PSP_TITLE "Marvel vs. Capcom 2" CACHE STRING "PSP: the title the XMB shows (a test build's own, to tell it apart)")
@@ -227,6 +234,9 @@ if(PSP)
 endif()
 if(MVC2_CHECK)
     list(APPEND NAOMI_SOURCES ${PORT}/naomi/host_check.c)
+endif()
+if(MVC2_CHECK_TABLES)
+    list(APPEND NAOMI_SOURCES ${PORT}/naomi/host_tables.c)
 endif()
 # the test build runs on a New 3DS at an Old 3DS's speed, with its memory
 option(OLD_3DS_TEST "3DS: make the Old 3DS test build" OFF)
@@ -456,8 +466,10 @@ function(mvc2_program NAME)
     # and on every host, the calls whose arguments SHC's code takes in an order gcc may not (port/data/arg_order.tsv)
     # and the reads past a table that need the board's word after it, the arguments a call leaves out that the
     # board's register holds, and a module's declarations made the routine's own, as the board's code converts
-    # (port/data/board_reads.tsv, its addresses from the program's map)
-    set(EDITS ${PORT}/data/arg_order.tsv ${PORT}/data/board_reads.tsv)
+    # (port/data/board_reads.tsv, its addresses from the program's map), and the locals a routine reads without
+    # setting them (mostly the z of a position it gives an effect), zero here where the board had what its stack
+    # held, so that every host and both sides of a netplay session read the same (port/data/unset_locals.tsv)
+    set(EDITS ${PORT}/data/arg_order.tsv ${PORT}/data/board_reads.tsv ${PORT}/data/unset_locals.tsv)
     if(P_PROGRAM STREQUAL "dc")
         set(MAP ${GAME}/symbols_dc.txt)
     else()
@@ -588,7 +600,7 @@ add_library(mvc2_chdr STATIC ${CHDR_SOURCES} ${CHDR}/deps/lzma-26.02/src/LzmaDec
 target_compile_definitions(mvc2_chdr PRIVATE MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME
                            WANT_RAW_DATA_SECTOR=0 WANT_SUBCODE=0 VERIFY_BLOCK_CRC=0 LOWRAM_TARGET=0)
 target_compile_options(mvc2_chdr PRIVATE -O2 -w ${HOST_ABI} ${HOST_FLOAT})
-if(MVC2_NETPLAY AND NOT NINTENDO_3DS AND NOT PSP)
+if(MVC2_NETPLAY AND NOT PSP)
     enable_language(CXX)
     set(GEKKO ${PORT}/ext/gekkonet)
     file(GLOB GEKKO_SOURCES ${GEKKO}/src/*.cpp)
@@ -605,7 +617,7 @@ if(MVC2_NETPLAY AND NOT NINTENDO_3DS AND NOT PSP)
     if(WIN32)
         target_link_libraries(mvc2_gekkonet PUBLIC ws2_32 iphlpapi)
     endif()
-    if(NOT MVC2_MISTER)
+    if(NOT MVC2_MISTER AND NOT NINTENDO_3DS)
         # the relay a host may go through (port/relay), for a server of anyone's
         add_executable(mvc2-relay ${PORT}/relay/mvc2_relay.c)
         target_include_directories(mvc2-relay PRIVATE ${PORT}/net ${GEKKO}/include)
@@ -679,6 +691,8 @@ function(mvc2_executable TARGET)
             ${PORT}/ext/monocypher/monocypher.c)
         if(MVC2_MISTER)
             target_sources(${TARGET} PRIVATE ${PORT}/mister/mister_net.c ${NET_SOURCES})
+        elseif(NINTENDO_3DS)
+            target_sources(${TARGET} PRIVATE ${PORT}/ctr/ctr_net.c ${PORT}/ctr/ctr_netmenu.c ${NET_SOURCES})
         else()
             target_sources(${TARGET} PRIVATE ${PORT}/sdl/netplay.c ${PORT}/sdl/netmenu_sdl.c ${NET_SOURCES})
         endif()
@@ -736,7 +750,7 @@ function(mvc2_executable TARGET)
             COMMENT "Assembling the 3DS renderer's shader")
         target_sources(${TARGET} PRIVATE ${SHADERS}/ctr_render_shbin.h)
         # the pictures (port/ctr/gfx), as LZ11-packed RGBA8 textures; the opaque background RGB565, as the bottom screen
-        foreach(art version left right options_bg native stretch switch controls unlock dip hires lores)
+        foreach(art version left right options_bg native stretch switch controls unlock dip hires lores netplay leave)
             set(format rgba8)
             if(art STREQUAL options_bg)
                 set(format rgb565)

@@ -221,6 +221,7 @@ static int draw_hot;                /* MVC2_DRAW_HOT=1, with MVC2_GROUP_PREP: wh
                                        with the group's prep */
 static inline int corner_wanted(const BATCH* b);
 static void prep_groups(void);
+static void pipe_wait(void);
 
 /* group prep's routines together from a 4 KB boundary: their lines in the same cache sets whatever else moves */
 #define PREP_HOT __attribute__((section(".text.prephot"), no_reorder))
@@ -2166,6 +2167,8 @@ typedef struct {
     const u32* frag;        /* the GPU's words for its draws: its buffer, then each run's culling and draw */
     u32 frag_words;         /* those, without the jump back after them */
     u32 frag_at;            /* their physical address */
+    float lo[3], hi[3];     /* its box */
+    uint8_t flat;           /* the axis its box has next to no depth on, + 1 (a panel, a label), or 0 */
 } GMESH;
 
 /* group_corner's answer kept for a mesh with the same matrix and texture size, as the HUD's mostly are from frame to
@@ -2383,6 +2386,14 @@ int rd_gpu_mesh_make(const NL_MESH* m) {
                       osConvertVirtToPhys(p) - buf_base, osConvertVirtToPhys(idx) - buf_base, m->nv, ntri, frag, 0,
                       osConvertVirtToPhys(frag) };
         g->frag_words = (u32)(mesh_frag(frag, g) - frag);
+        for (i = 0; i < 3; i++) {
+            g->lo[i] = m->lo[i];
+            g->hi[i] = m->hi[i];
+        }
+        i = g->hi[0] - g->lo[0] < g->hi[1] - g->lo[1] ? 0 : 1;
+        i = g->hi[2] - g->lo[2] < g->hi[i] - g->lo[i] ? 2 : i;
+        g->flat = (uint8_t)(g->hi[i] - g->lo[i] <= 1e-5f * max_f(g->hi[(i + 1) % 3] - g->lo[(i + 1) % 3],
+                                                                g->hi[(i + 2) % 3] - g->lo[(i + 2) % 3]) ? i + 1 : 0);
         mesh_held[id] = 1;
         if (frag_call) {
             frag[g->frag_words] = 1;     /* back to the list, where its call said */
@@ -2676,6 +2687,58 @@ static int order_free(const RD_STATE* s) {
 
 static int max_slices = MAX_SLICES;  /* MVC2_SLICES=n (2 to 16): fewer, wider slices */
 
+/* A translucent group is sorted whole at its key, its middle's 1/w, by which a label off its panel's middle sorts
+   behind it (the Dreamcast's "Recommend!" on its plate, at the assist types). A flat one takes the key of a flat one
+   before it in the frame when it is in front of that one all over, where they meet, and goes just under it when
+   behind */
+#define FLAT_GROUPS 32
+static struct {
+    RD_FLAT f;
+    float key;
+} flat_group[FLAT_GROUPS];
+static int nflat_groups;
+
+static float flat_key(const GMESH* g, const float* m, float near_w, float key) {
+    RD_VTX v[4];
+    RD_FLAT f;
+    int axis = g->flat - 1, i, k;
+    for (k = 0; k < 4; k++) {
+        float p[3], w;
+        p[axis] = (g->lo[axis] + g->hi[axis]) * 0.5f;
+        p[(axis + 1) % 3] = k & 1 ? g->hi[(axis + 1) % 3] : g->lo[(axis + 1) % 3];
+        p[(axis + 2) % 3] = k & 2 ? g->hi[(axis + 2) % 3] : g->lo[(axis + 2) % 3];
+        w = m[12] + m[0] * p[0] + m[4] * p[1] + m[8] * p[2];
+        if (!(w > near_w)) {
+            return key;
+        }
+        v[k].x = (m[13] + m[1] * p[0] + m[5] * p[1] + m[9] * p[2]) / w;
+        v[k].y = (m[14] + m[2] * p[0] + m[6] * p[1] + m[10] * p[2]) / w;
+        v[k].z = 1.0f / w;
+    }
+    if (!rd_flat_plane(&f, &v[0], &v[1], &v[2])) {
+        return key;
+    }
+    f.x0 = f.x1 = v[0].x, f.y0 = f.y1 = v[0].y, f.lo = f.hi = v[0].z;
+    for (k = 1; k < 4; k++) {
+        f.x0 = min_f(f.x0, v[k].x), f.x1 = max_f(f.x1, v[k].x);
+        f.y0 = min_f(f.y0, v[k].y), f.y1 = max_f(f.y1, v[k].y);
+        f.lo = min_f(f.lo, v[k].z), f.hi = max_f(f.hi, v[k].z);
+    }
+    for (i = 0; i < nflat_groups; i++) {
+        int side = rd_flat_side(&flat_group[i].f, &f);
+        if (side > 0 && key < flat_group[i].key) {
+            key = flat_group[i].key;
+        } else if (side < 0 && key >= flat_group[i].key) {
+            key = zfloat(zbits(flat_group[i].key) - 1);
+        }
+    }
+    if (nflat_groups < FLAT_GROUPS) {
+        flat_group[nflat_groups].f = f;
+        flat_group[nflat_groups++].key = key;
+    }
+    return key;
+}
+
 /* the slices, far to near: each at most SLICE_SPAN of 1/w, closed early where sprites' depths are too close */
 static void make_slices(void) {
     int list, i, n = 0, m = 0, behind = 0, track = fr->ngroups > 0 && gpu_late_on;
@@ -2751,6 +2814,7 @@ static void make_slices(void) {
     /* a group cut at the near plane ends there: the slices go no nearer for it */
     PROF_START(pg);
     PFZ_START(qg);
+    nflat_groups = 0;
     for (i = 0; i < fr->ngroups; i++) {
         float wlo, whi, key, near_w, a, b;
         int held;
@@ -2781,6 +2845,12 @@ static void make_slices(void) {
         gpu_lo[i] = a;
         gpu_hi[i] = b;
         gpu_key[i] = key > 0.0f ? key : (a + b) * 0.5f;
+        if (gpu_list[i] == RD_TRANS && key > 0.0f) {
+            const RD_GPU_DRAW* d = &fr->groups[i];
+            if (d->g.faces == 0 && gmesh[d->g.mesh].flat) {
+                gpu_key[i] = flat_key(&gmesh[d->g.mesh], fr->puts[d->put].m, near_w, key);
+            }
+        }
         zmin = a < zmin ? a : zmin;
         if (wlo < near_w) {
             znear = b > znear ? b : znear;
@@ -4765,6 +4835,70 @@ static void watch_hung(const char* why, int cpu_too) {
 /* MVC2_WATCH_TEST=frame: the report and the exit at that frame, to try them */
 static unsigned long watch_test;
 
+/* The top screen through the HOME Menu, an applet or sleep: its picture is kept as the program leaves, and put back
+   and shown when a front-end screen holds the game at its return, where no frame would be drawn to show it */
+static u8* top_fb[2];               /* the top screen's two framebuffers, as frames find them */
+static u8* top_kept;
+static u32 top_bytes;
+static volatile int top_lost;
+
+static u8* top_back(u32* bytes) {
+    u16 w, h;
+    u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &w, &h);
+    *bytes = (u32)w * h * gspGetBytesPerPixel(gfxGetScreenFormat(GFX_TOP));
+    return fb;
+}
+
+static void top_seen(void) {
+    u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
+    if (fb != top_fb[0] && fb != top_fb[1]) {
+        top_fb[1] = top_fb[0];
+        top_fb[0] = fb;
+    }
+}
+
+static void top_keep(void) {
+    u32 bytes;
+    const u8* shown = top_back(&bytes) == top_fb[0] ? top_fb[1] : top_fb[0];
+    if (shown == NULL) {
+        return;
+    }
+    if (top_kept == NULL || bytes != top_bytes) {
+        free(top_kept);
+        top_kept = malloc(bytes);
+        top_bytes = bytes;
+    }
+    if (top_kept != NULL) {
+        memcpy(top_kept, shown, bytes);
+    }
+}
+
+static void top_drop(void) {
+    free(top_kept);
+    top_kept = NULL;
+    top_lost = 0;
+}
+
+static void top_show(void) {
+    if (top_kept != NULL) {
+        u32 bytes;
+        u8* back;
+        if (pipe_on) {
+            pipe_wait();
+        }
+        if (c3d_queue != NULL) {
+            gxCmdQueueWait(c3d_queue, -1);
+        }
+        back = top_back(&bytes);
+        if (bytes == top_bytes) {
+            memcpy(back, top_kept, bytes);
+            flush_one(back, bytes);
+            gfxScreenSwapBuffers(GFX_TOP, false);
+        }
+    }
+    top_drop();
+}
+
 /* in the HOME Menu or asleep: no frames, and not a stop */
 static volatile int away_home, away_sleep;
 static volatile u32 away_beat;      /* watch_beat when the program was last away */
@@ -4788,10 +4922,13 @@ static void away_event(APT_HookType type, void* param) {
         } else {
             away_sleep = 1;
         }
+        top_keep();
     } else if (type == APTHOOK_ONRESTORE) {
         away_home = 0;
+        top_lost = 1;
     } else if (type == APTHOOK_ONWAKEUP) {
         away_sleep = 0;
+        top_lost = 1;
     } else if (type == APTHOOK_ONEXIT) {
         ctr_ending = 1;
     }
@@ -4822,9 +4959,25 @@ static void watched_begin(void) {
 /* a screen of the front end holds the game: not a stop */
 void ctr_render_alive(void) {
     watch_beat++;
+    if (top_lost) {
+        top_show();
+    }
 }
 
-/* any other stop: no frame drawn for 10 s, not counting time away; none once the program is ending */
+/* a front-end screen that may be still for long (the system's keyboard): while it is up, no frame isn't a stop */
+static volatile int screen_held;
+
+void ctr_render_hold(int on) {
+    screen_held = on;
+    watch_beat++;
+    if (on) {
+        top_keep();
+    } else {
+        top_show();
+    }
+}
+
+/* any other stop: no frame drawn for 10 s, not counting time away or a held screen; none once the program is ending */
 static void watch_main(void* arg) {
     u32 beat = watch_beat;
     int still = 0;
@@ -4833,7 +4986,7 @@ static void watch_main(void* arg) {
         svcSleepThread(250000000LL);
         if (ctr_ending) {
             break;
-        } else if (watch_beat != beat || away()) {
+        } else if (watch_beat != beat || away() || screen_held) {
             beat = watch_beat;
             still = 0;
         } else if (++still == 40) {
@@ -7518,6 +7671,7 @@ static void render(void) {
     static int parity;
     uint64_t t0 = svcGetSystemTick(), t1, t2, t3, t4, lists = 0;
     watch_phase = "building the lists";
+    top_seen();
     if (early_sweep && early != ((ctr_presented / 600) % 2 == 0)) {
         early = !early;
         host_log("lists: %s from frame %u (MVC2_EARLY_SWEEP)", early ? "built early" : "built after the wait", ctr_presented + 1);
@@ -8175,6 +8329,7 @@ const char* ctr_render_mode(void) {
 
 void ctr_render_frame(void) {
     RD_FRAME* next;
+    top_drop();
     if (lists1) {
         lists1_frame();
         return;

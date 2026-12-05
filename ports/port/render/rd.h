@@ -143,6 +143,52 @@ int rd_gpu_group(int put, const RD_STATE* s, const RD_GPU_GROUP* g);     /* 0: n
 /* set by a back end that draws only some: 0 for one the caller is to draw */
 extern int (*rd_gpu_take)(const RD_STATE* s, const RD_GPU_GROUP* g, const float m[16]);
 
+/* A flat piece of the translucent list (a panel, a label on it): its box on the screen and its 1/w, which is a plane
+   over the screen */
+typedef struct {
+    float x0, y0, x1, y1;
+    float lo, hi;
+    double a, b, c;         /* 1/w = a x + b y + c */
+} RD_FLAT;
+
+/* its plane, through three of its corners; 0 when they are in line */
+static inline int rd_flat_plane(RD_FLAT* f, const RD_VTX* p, const RD_VTX* q, const RD_VTX* r) {
+    double qx = (double)q->x - p->x, qy = (double)q->y - p->y, qz = (double)q->z - p->z;
+    double rx = (double)r->x - p->x, ry = (double)r->y - p->y, rz = (double)r->z - p->z;
+    double d = qx * ry - rx * qy;
+    if (!(d > 1e-3 || d < -1e-3)) {
+        return 0;
+    }
+    f->a = (qz * ry - rz * qy) / d;
+    f->b = (rz * qx - qz * rx) / d;
+    f->c = p->z - f->a * p->x - f->b * p->y;
+    return 1;
+}
+
+/* how far a corner is in front of its plane */
+static inline double rd_flat_off(const RD_FLAT* f, const RD_VTX* v) {
+    return v->z - (f->a * v->x + f->b * v->y + f->c);
+}
+
+/* q against p where their boxes and depths meet: 1 when its plane is in front of p's all over both boxes (the PVR,
+   sorting each pixel, draws it after p), -1 when behind, 0 when neither */
+static inline int rd_flat_side(const RD_FLAT* p, const RD_FLAT* q) {
+    double a = q->a - p->a, b = q->b - p->b, c = q->c - p->c, tol = 1e-5 * (p->hi > q->hi ? p->hi : q->hi);
+    double x[2], y[2];
+    int k, front = 0, behind = 0;
+    if (!(p->x0 < q->x1 && q->x0 < p->x1 && p->y0 < q->y1 && q->y0 < p->y1 && p->lo <= q->hi && q->lo <= p->hi)) {
+        return 0;
+    }
+    x[0] = p->x0 < q->x0 ? p->x0 : q->x0, x[1] = p->x1 > q->x1 ? p->x1 : q->x1;
+    y[0] = p->y0 < q->y0 ? p->y0 : q->y0, y[1] = p->y1 > q->y1 ? p->y1 : q->y1;
+    for (k = 0; k < 4; k++) {
+        double d = a * x[k & 1] + b * y[k >> 1] + c;
+        front += d > tol;
+        behind += d < -tol;
+    }
+    return front == 4 ? 1 : behind == 4 ? -1 : 0;
+}
+
 #ifdef __PSP__
 /* psp_render.c: the frame's 1/w range and flat 1/w values, taken as its triangles are added */
 typedef struct {
