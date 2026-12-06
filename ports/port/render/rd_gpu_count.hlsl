@@ -17,6 +17,7 @@ BIND(0, 2) cbuffer Count : register(b0, space2) {
     uint layers;            /* drawn at most */
     uint entries;           /* a layer's draws: its keys', the last layer's pixels', the screen's for the keys and for
                                the last layer's pixels, then the batches' */
+    uint x0, y0, w, h;      /* the peel's box: the counts read */
 };
 
 #ifdef MOST
@@ -27,13 +28,14 @@ BIND(0, 1) RWStructuredBuffer<uint> most : register(u0, space1);
 groupshared uint top;
 
 [numthreads(16, 16, 1)]
-void cs_most(uint3 at : SV_DispatchThreadID, uint i : SV_GroupIndex) {
+void cs_most(uint3 id : SV_DispatchThreadID, uint i : SV_GroupIndex) {
+    uint2 at = id.xy + uint2(x0, y0);
     if (i == 0) {
         top = 0;
     }
     GroupMemoryBarrierWithGroupSync();
-    if (at.x < width && at.y < height) {
-        InterlockedMax(top, (uint)counts.Load(int3(at.xy, 0)));
+    if (id.x < w && id.y < h && at.x < width && at.y < height) {
+        InterlockedMax(top, (uint)counts.Load(int3(at, 0)));
     }
     GroupMemoryBarrierWithGroupSync();
     if (i == 0 && top != 0) {
