@@ -38,7 +38,8 @@ No game data comes with it:
   unpacks the zip into `mvsc2.bin` beside it (136 MB, with a bar on the OSD);
 - the Dreamcast: your own USA disc in `games/mvc2/disc`: a `.chd`, a `.gdi` with its tracks, a `.cue` with its
   `.bin`s, an `.iso` of track 3, or its files (`1ST_READ.BIN` and the rest). An image is read as it is, with
-  nothing unpacked.
+  nothing unpacked. Its files are read into memory (177 MB) as the game starts, as the arcade's are, so loads don't
+  wait for the card: about 10 s of reading on the SD card or a USB drive, 40 s from a CHD, while the game goes on.
 
 They can be on a USB drive or a network share instead, in `games/mvc2/roms/mvsc2` and `games/mvc2/disc` there, and
 each is looked for on the USB drives, then the network shares, then the SD card, as MiSTer's cores look for their

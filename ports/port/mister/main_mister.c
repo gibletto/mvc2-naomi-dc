@@ -559,8 +559,12 @@ static void stats_frame(void) {
     int i, n;
     uint64_t now = mister_us();
     if (stat_every == 0) {
+        static unsigned quiet;
         memset(&gl_sum, 0, sizeof gl_sum);
         memset(spans, 0, sizeof spans);
+        if (++quiet % 3600 == 0) {
+            memory_line();      /* once a minute, for a player's log */
+        }
         return;
     }
     if (stat_start == 0) {

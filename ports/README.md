@@ -253,6 +253,13 @@ At start-up `mvc2` looks for each version's data, checking that the files are th
   `MVC2_DISC_CHD=1` a CHD too), and the PC a CHD (`MVC2_DISC_CHD=1` reads it in place), each file written as `NAME.part` and renamed, `1ST_READ.BIN` last, so a stopped
   unpack starts again.
 
+  On the PC, Linux and the MiSTer the disc is then read into memory, as the arcade's ROM is, so that no load waits
+  for it (`port/sdl/disc_hold.c`): once the game has started, a thread of its own reads each file the game can read
+  (177 MB, all but the DreamPassport's), so that the system keeps them in its file cache, which it gives back should
+  the game need the memory; a CHD on the MiSTer has its hunks kept unpacked, and let go of when free memory runs low.
+  `MVC2_DC_HOLD=0` does without, and the CMake option `MVC2_DC_HOLD=OFF` builds without. The game's reads and the
+  frames they complete in are unchanged, and so is netplay.
+
 With one found, that one runs. With both, it asks which to play, once, and keeps the answer in `mvc2.cfg`
 (`mode=arcade` or `mode=dc`); `--arcade` or `--dc` picks one for a run. With neither, it says in its window what each
 needs and where to put it, and Enter looks again.

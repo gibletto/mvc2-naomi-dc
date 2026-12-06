@@ -17,6 +17,9 @@
 #endif
 
 #include "naomi_host.h"
+#ifdef MVC2_DC_HOLD
+#include "disc_hold.h"
+#endif
 #ifdef MVC2_NETPLAY
 #include "net_play.h"
 #endif
@@ -557,6 +560,9 @@ int start_game(void) {
 #ifdef MVC2_ARCADE
     if (mode == ARCADE) {
         int started;
+#ifdef MVC2_DC_HOLD
+        disc_hold_drop();
+#endif
         host_keep_program(&arc_program);
         started = naomi_init(&arc_program, path[mode]);
 #ifdef MVC2_MISTER
@@ -579,7 +585,13 @@ int start_game(void) {
         HOST_CRUMB("host_keep_program");
         host_keep_program(&dc_program);
         HOST_CRUMB("dc_init");
-        return dc_init(&dc_program, path[mode]);
+        if (!dc_init(&dc_program, path[mode])) {
+            return 0;
+        }
+#ifdef MVC2_DC_HOLD
+        disc_hold_start(path[mode]);
+#endif
+        return 1;
     }
 #endif
     return 0;

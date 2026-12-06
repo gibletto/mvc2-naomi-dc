@@ -91,6 +91,9 @@ static int open_gl(void) {
         char hz[16];
         snprintf(hz, sizeof hz, "%.4f", mister_rate());
         setenv("PND_SCAN_HZ", hz, 0);
+        /* the driver's line every 1800 frames, its textures in the core's memory, and its texture heap at the end
+           (a value starting with 1) */
+        setenv("PND_STATS", "1800", 0);
         if (config_on("vrr") == 1) {
             setenv("PND_VRR", "1", 0);
         }

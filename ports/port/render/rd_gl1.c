@@ -156,6 +156,26 @@ static GLuint fbo, fbo_tex, fbo_depth;  /* rd_gl1_offscreen's, drawn into in pla
 static int fbo_w, fbo_h, fbo_had;
 static GLuint dummy_tex, fog_tex;
 
+/* the first few textured draws that found no texture, and the first GL errors, to the log */
+static const char* tex_why;
+static int told_tex, told_gl;
+
+static void gl_check(const char* where) {
+    GLenum err;
+    if (told_gl < 8 && (err = glGetError()) != 0) {
+        told_gl++;
+        fprintf(stderr, "rd_gl1: frame %u: GL error 0x%04X %s\n", frame_no, (unsigned)err, where);
+    }
+}
+
+static void no_texture(const RD_TEXTURE* t, const char* why) {
+    if (told_tex < 8) {
+        told_tex++;
+        fprintf(stderr, "rd_gl1: frame %u: a textured draw without its texture (%dx%d, format %d, texels %s): %s\n",
+                frame_no, t->width, t->height, t->format, t->texels != NULL ? "kept" : "none", why);
+    }
+}
+
 static void option(const char* words, const char* name, float* value) {
     const char* at = words != NULL ? strstr(words, name) : NULL;
     if (at != NULL) {
@@ -595,6 +615,7 @@ static GTEX* pool_texture(GTEX* e, const RD_TEXTURE* t, int palette, int form, u
         p->w = t->width, p->h = t->height, p->levels = 0, p->format = t->format, p->form = form;
         rd_gl1_stats.upload_bytes += (uint32_t)(t->width * t->height * (form < 0 ? 4 : 2));
         rd_gl1_stats.uploads++;
+        gl_check("after a pooled texture's upload");
     }
     e->pool = slot;
     e->pool_gen = rd_gl1_pool_gen(slot);
@@ -642,6 +663,7 @@ static void clut_send(GTEX* d, const RD_TEXTURE* t, int palette, int remake, int
     }
     rd_gl1_stats.uploads += !same;
     d->w = t->width, d->h = t->height, d->levels = t->levels, d->format = t->format, d->form = -2;
+    gl_check("after a paletted texture's upload");
 }
 
 /* clut: e as its own paletted texture, its colours sent at every use and its indices when they change */
@@ -690,11 +712,13 @@ static GTEX* texture(const RD_TEXTURE* t, int palette, int sampling) {
     uint32_t ph;
     GTEX* e;
     if (t->texels == NULL || t->width < 1 || t->height < 1) {
+        tex_why = "no texels";
         return NULL;
     }
     palette = pal ? palette & 1023 : -1;
     e = entry(t, (palette + 1) | sampling << 11);
     if (e == NULL) {
+        tex_why = "no room in the texture table";
         return NULL;
     }
     e->used = frame_no;
@@ -738,6 +762,7 @@ static GTEX* texture(const RD_TEXTURE* t, int palette, int sampling) {
         h = h < 1 ? 1 : h;
         d = level_data(t, k, palette, form, w, h, &format, &type);
         if (d == NULL) {
+            tex_why = "no memory to convert its texels";
             return NULL;
         }
         if (remake) {
@@ -748,6 +773,7 @@ static GTEX* texture(const RD_TEXTURE* t, int palette, int sampling) {
         rd_gl1_stats.upload_bytes += (uint32_t)(w * h * (type == GL_UNSIGNED_BYTE ? 4 : 2));
     }
     rd_gl1_stats.uploads++;
+    gl_check("after a texture's upload");
     e->serial = t->serial;
     e->pal_hash = ph;
     e->w = t->width, e->h = t->height, e->levels = t->levels, e->format = t->format, e->form = form;
@@ -2562,7 +2588,11 @@ static void set_state(const BATCH* b) {
     int list = b->list, fog = b->fog, table2 = s->fog == RD_FOG_TABLE2, offset = b->offset != 0;
     GTEX* e = NULL;
     if (s->tex != NULL && !table2) {
+        tex_why = "no GL texture made";
         e = atlas && st_at[b->state] >= 0 ? &pages[st_form[b->state]] : texture(s->tex, s->palette, sampler(s));
+        if (e == NULL || e->name == 0) {
+            no_texture(s->tex, e == NULL ? tex_why : "no GL name");
+        }
     }
     if (e != NULL) {
         unit_on(0, 1);
@@ -2927,6 +2957,7 @@ void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_o
     rd_gl1_stats.batches = nbatches;
     rd_gl1_stats.verts = sent_verts + nverts;
     rd_gl1_stats.textures = ngtex;
+    gl_check("after a frame");
 }
 
 void rd_gl1_end_frame(void) {
