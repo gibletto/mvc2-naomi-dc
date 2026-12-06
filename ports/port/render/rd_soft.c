@@ -232,6 +232,23 @@ PIXEL_STEP void bilinear_texels(const RD_STATE* s, const int tex, int k, const v
             memcpy(tc->c[2], tc->c[3], sizeof tc->c[2]);
             texel_floats(tc->c[1], s, tex, d, y0 + x1);
             texel_floats(tc->c[3], s, tex, d, y1 + x1);
+        } else if (tc->s == s && tc->k == k && tc->x - 1 == x && tc->y == y) {
+            /* one back (a mirrored texture): the left two become the right two */
+            memcpy(tc->c[1], tc->c[0], sizeof tc->c[1]);
+            memcpy(tc->c[3], tc->c[2], sizeof tc->c[3]);
+            texel_floats(tc->c[0], s, tex, d, y0 + x0);
+            texel_floats(tc->c[2], s, tex, d, y1 + x0);
+        } else if (tc->s == s && tc->k == k && tc->x == x && tc->y + 1 == y) {
+            /* one down: the lower two become the upper two */
+            memcpy(tc->c[0], tc->c[2], sizeof tc->c[0]);
+            memcpy(tc->c[1], tc->c[3], sizeof tc->c[1]);
+            texel_floats(tc->c[2], s, tex, d, y1 + x0);
+            texel_floats(tc->c[3], s, tex, d, y1 + x1);
+        } else if (tc->s == s && tc->k == k && tc->x == x && tc->y - 1 == y) {
+            memcpy(tc->c[2], tc->c[0], sizeof tc->c[2]);
+            memcpy(tc->c[3], tc->c[1], sizeof tc->c[3]);
+            texel_floats(tc->c[0], s, tex, d, y0 + x0);
+            texel_floats(tc->c[1], s, tex, d, y0 + x1);
         } else {
             texel_floats(tc->c[0], s, tex, d, y0 + x0);
             texel_floats(tc->c[1], s, tex, d, y0 + x1);
@@ -408,6 +425,34 @@ PIXEL_STEP uint32_t blend(const RD_STATE* s, COLOR c, uint32_t dst) {
     return out;
 }
 
+#if defined(RD_SSE2)
+/* x / 255 rounded down in 16-bit lanes, for x up to 65152: x + 1 + (x >> 8) stays under 2^16 */
+PIXEL_STEP __m128i div255w(__m128i x) {
+    return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(x, _mm_set1_epi16(1)), _mm_srli_epi16(x, 8)), 8);
+}
+
+/* blend of an ARGB colour, its two common modes (SRC_ALPHA over INV_SRC_ALPHA or ONE) with blend's sums in 16-bit lanes
+   b g r a: each under 2^16 */
+PIXEL_STEP uint32_t blend_argb(const RD_STATE* s, uint32_t src, uint32_t dst) {
+    if (s->src == RD_SRC_ALPHA && (s->dst == RD_INV_SRC_ALPHA || s->dst == RD_ONE)) {
+        const __m128i z = _mm_setzero_si128();
+        __m128i c = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)src), z), d = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)dst), z);
+        __m128i a = _mm_shufflelo_epi16(c, _MM_SHUFFLE(3, 3, 3, 3)), x;
+        if (s->dst == RD_ONE) {
+            /* to 510 at most, which the pack takes to 255 as clamp255 does */
+            x = _mm_add_epi16(d, div255w(_mm_add_epi16(_mm_mullo_epi16(c, a), _mm_set1_epi16(127))));
+        } else {
+            x = _mm_add_epi16(_mm_mullo_epi16(c, a), _mm_mullo_epi16(d, _mm_sub_epi16(_mm_set1_epi16(255), a)));
+            x = div255w(_mm_add_epi16(x, _mm_set1_epi16(127)));
+        }
+        return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(x, x));
+    }
+    return blend(s, unpack(src), dst);
+}
+#else
+#define blend_argb(s, src, dst) blend(s, unpack(src), dst)
+#endif
+
 /* doubles: a vertex cut at the near plane can be far off the screen */
 static double edge(const RD_VTX* a, const RD_VTX* b, double x, double y) {
     return ((double)b->x - a->x) * (y - a->y) - ((double)b->y - a->y) * (x - a->x);
@@ -419,7 +464,8 @@ static int edge_owns(const RD_VTX* a, const RD_VTX* b, double sign) {
     return dx > 0 || (dx == 0 && dy > 0);
 }
 
-/* rows in bands of 8, dealt out to the workers in turn: the same frame for any count */
+/* rows in bands of 8, each taken by whichever worker is free next: every band is drawn whole by one worker, from its
+   background to its rows out, so the frame is the same for any count and any timing */
 #define BAND 8
 #define MAX_WORKERS 32
 
@@ -435,19 +481,51 @@ struct WORKER {
     int* win;                   /* the band's pixels' opaque triangles, -1 for none */
     int* won;                   /* by triangle, the last band it took a pixel of */
     int maxwon;
-    int* bin;                   /* the worker's bands' triangles, in order, band b's from bin_at[b] to bin_at[b + 1] */
-    int16_t (*spans)[2];        /* the opaque ones' spans in the band, BAND a triangle, by its place in the band's */
+    int* list;                  /* the band being drawn's triangles, in order: the chunks' bins of it one after another */
+    int maxlist;
+    int16_t (*spans)[2];        /* the opaque ones' spans in the band, BAND a triangle, by its place in list */
     float lz[RD_WIDTH];         /* a row's depths, and which pass */
     uint8_t lok[RD_WIDTH];
+#if defined(RD_SSE2)
+    /* quad_span's passes over a span, by four: the texels' places, 16 each, and by pixel the weights, 1/w, which
+       are drawn, and a Gouraud triangle's base and offset colours packed as pixels */
+    _Alignas(16) int qat[RD_WIDTH * 4];
+    _Alignas(16) float qax[RD_WIDTH], qay[RD_WIDTH], qz[RD_WIDTH];
+    _Alignas(16) int qon[RD_WIDTH];
+    _Alignas(16) uint32_t qbase[RD_WIDTH], qoffs[RD_WIDTH];
+#endif
     LBUF* lb;                   /* lite's passes */
-    int maxbin;
-    int bin_at[MAX_BANDS + 1];
 };
 
 static WORKER workers[MAX_WORKERS];
 static int nworkers;
 static RD_SEM* done;
-static int phase, ntotal;
+static int ntotal;
+
+/* the triangles are set up in chunks of CHUNK, each binned by band: band b's from bin_at[b] to bin_at[b + 1], in order,
+   so the chunks' bins one after another are the band's triangles in order */
+#define CHUNK 256
+typedef struct {
+    int* bin;
+    int maxbin;
+    int bin_at[MAX_BANDS + 1];
+} CHUNKBIN;
+static CHUNKBIN* chunks;
+static int nchunks, maxchunks, nbands;
+/* counted up by the workers as they take and finish chunks and bands */
+static int next_chunk, chunks_done, next_band, bands_done;
+static int waiting;         /* workers started on a frame whose end they have not posted yet */
+
+/* a waiting worker gives its CPU away now and then */
+#if defined(_WIN32)
+__declspec(dllimport) int __stdcall SwitchToThread(void);
+#define rd_yield() ((void)SwitchToThread())
+#elif defined(__3DS__) || defined(__PSP__)
+#define rd_yield() ((void)0)
+#else
+#include <sched.h>
+#define rd_yield() ((void)sched_yield())
+#endif
 static uint32_t* out_frame;
 static uint16_t* out565;    /* or RGB565 */
 static int out_pitch;
@@ -464,9 +542,28 @@ static int row_on(int y) {
 #define OUT_PIXEL(c) (0xFF000000u | (c))
 #endif
 
-/* the worker's first band from band b on */
-static int first_band(const WORKER* w, int b) {
-    return b + ((w->index - b) % nworkers + nworkers) % nworkers;
+/* the next chunk or band to take; past the last when they are all taken */
+static int take(int* next) {
+    return __atomic_fetch_add(next, 1, __ATOMIC_RELAXED);
+}
+
+/* one more chunk or band finished, its writes made visible to the worker that sees the count */
+static void finished(int* count) {
+    __atomic_fetch_add(count, 1, __ATOMIC_RELEASE);
+}
+
+/* until count reaches n: spinning a while, then yielding */
+static void wait_count(int* count, int n) {
+    int spins = 0;
+    while (__atomic_load_n(count, __ATOMIC_ACQUIRE) < n) {
+        if (++spins < 2000) {
+#if defined(__i386__) || defined(__x86_64__)
+            __builtin_ia32_pause();
+#endif
+        } else {
+            rd_yield();
+        }
+    }
 }
 
 /* a fragment at pixel at, its colour for the caller; NULL when there is no memory for it */
@@ -894,6 +991,470 @@ PIXEL_STEP const void* level_texels(const RD_TEXTURE* t, int k, int* w, int* h) 
     return k == 0 ? t->texels : t->mip[k];
 }
 
+/* the wrap modes, as wrap takes them */
+enum { L_REPEAT, L_CLAMP, L_FLIP };
+
+#if defined(RD_NEON)
+PIXEL_STEP int32x4_t wrap4(int32x4_t x, int n, int mode) {
+    switch (mode) {
+    case L_CLAMP:
+        return vminq_s32(vmaxq_s32(x, vdupq_n_s32(0)), vdupq_n_s32(n - 1));
+    case L_FLIP:
+        x = vandq_s32(x, vdupq_n_s32(2 * n - 1));
+        return vbslq_s32(vcltq_s32(x, vdupq_n_s32(n)), x, vsubq_s32(vdupq_n_s32(2 * n - 1), x));
+    default:
+        return vandq_s32(x, vdupq_n_s32(n - 1));
+    }
+}
+#elif defined(RD_SSE2)
+PIXEL_STEP __m128i wrap4(__m128i x, int n, int mode) {
+    switch (mode) {
+    case L_CLAMP:
+        x = _mm_andnot_si128(_mm_srai_epi32(x, 31), x);
+        return sel128(_mm_cmpgt_epi32(x, _mm_set1_epi32(n - 1)), _mm_set1_epi32(n - 1), x);
+    case L_FLIP:
+        x = _mm_and_si128(x, _mm_set1_epi32(2 * n - 1));
+        return sel128(_mm_cmplt_epi32(x, _mm_set1_epi32(n)), x, _mm_sub_epi32(_mm_set1_epi32(2 * n - 1), x));
+    default:
+        return _mm_and_si128(x, _mm_set1_epi32(n - 1));
+    }
+}
+#endif
+
+#if defined(RD_NEON)
+/* ifloor's, 4 at a time */
+PIXEL_STEP int32x4_t ifloor4(float32x4_t f) {
+    uint32x4_t in = vandq_u32(vcgeq_f32(f, vdupq_n_f32(-2147483648.0f)), vcltq_f32(f, vdupq_n_f32(2147483648.0f)));
+    int32x4_t t = vbslq_s32(in, vcvtq_s32_f32(f), vdupq_n_s32(INT_MIN));
+    return vaddq_s32(t, vreinterpretq_s32_u32(vandq_u32(vcltq_f32(f, vcvtq_f32_s32(t)), in)));
+}
+#elif defined(RD_SSE2)
+PIXEL_STEP __m128i ifloor4(__m128 f) {
+    __m128i t = _mm_cvttps_epi32(f);
+    __m128i m = _mm_andnot_si128(_mm_cmpeq_epi32(t, _mm_set1_epi32(INT_MIN)), _mm_castps_si128(_mm_cmplt_ps(f, _mm_cvtepi32_ps(t))));
+    return _mm_add_epi32(t, m);
+}
+#endif
+
+#if defined(RD_SSE2)
+/* four pixels at a time: each lane does the one-pixel code's operations, in its order, on its types, so the pixels are
+   the same bits. The sums stay sums, added one pixel after another; the rest in lanes */
+
+/* c5[i] in 16-bit lanes, i 0 to 31: (i * 1053) >> 7 is i * 255 / 31 for each */
+PIXEL_STEP __m128i c5w(__m128i i) {
+    return _mm_srli_epi16(_mm_mullo_epi16(i, _mm_set1_epi16(1053)), 7);
+}
+
+/* eight 16-bit texels to texel_floats' channels as integers in 16-bit lanes: the tables' values */
+PIXEL_STEP void texels16w(int format, __m128i t, __m128i* a, __m128i* r, __m128i* g, __m128i* b) {
+    const __m128i m31 = _mm_set1_epi16(31), m15 = _mm_set1_epi16(15), k17 = _mm_set1_epi16(17);
+    switch (format) {
+    case RD_ARGB1555:
+        *a = _mm_srli_epi16(_mm_srai_epi16(t, 15), 8);
+        *r = c5w(_mm_and_si128(_mm_srli_epi16(t, 10), m31));
+        *g = c5w(_mm_and_si128(_mm_srli_epi16(t, 5), m31));
+        *b = c5w(_mm_and_si128(t, m31));
+        break;
+    case RD_RGB565: {
+        /* c6[i]: 4 i + (i * 49) >> 10 is i * 255 / 63 for i 0 to 63 */
+        __m128i i6 = _mm_and_si128(_mm_srli_epi16(t, 5), _mm_set1_epi16(63));
+        *a = _mm_set1_epi16(255);
+        *r = c5w(_mm_srli_epi16(t, 11));
+        *g = _mm_add_epi16(_mm_slli_epi16(i6, 2), _mm_srli_epi16(_mm_mullo_epi16(i6, _mm_set1_epi16(49)), 10));
+        *b = c5w(_mm_and_si128(t, m31));
+        break;
+    }
+    default:
+        *a = _mm_mullo_epi16(_mm_srli_epi16(t, 12), k17);
+        *r = _mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(t, 8), m15), k17);
+        *g = _mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(t, 4), m15), k17);
+        *b = _mm_mullo_epi16(_mm_and_si128(t, m15), k17);
+        break;
+    }
+}
+
+/* one channel of four pixels mixed as bilinear_mix: top's lanes the texels (x, y) then (x + 1, y), bottom's the lower */
+PIXEL_STEP __m128i mix4(__m128i top, __m128i bottom, __m128 bx, __m128 fx, __m128 by, __m128 fy) {
+    const __m128i z = _mm_setzero_si128();
+    __m128 t = _mm_add_ps(_mm_mul_ps(_mm_cvtepi32_ps(_mm_unpacklo_epi16(top, z)), bx),
+                          _mm_mul_ps(_mm_cvtepi32_ps(_mm_unpackhi_epi16(top, z)), fx));
+    __m128 b = _mm_add_ps(_mm_mul_ps(_mm_cvtepi32_ps(_mm_unpacklo_epi16(bottom, z)), bx),
+                          _mm_mul_ps(_mm_cvtepi32_ps(_mm_unpackhi_epi16(bottom, z)), fx));
+    return _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(t, by), _mm_mul_ps(b, fy)));
+}
+
+/* the fog step of span's SSE2 block on one channel: k the fog's, q the pixel's */
+PIXEL_STEP __m128i fog4(__m128i q, __m128i k, __m128 f) {
+    __m128 g = _mm_mul_ps(_mm_cvtepi32_ps(_mm_sub_epi32(k, q)), f);
+    g = _mm_add_ps(g, _mm_castsi128_ps(sel128(_mm_cmpgt_epi32(k, q), _mm_castps_si128(_mm_set1_ps(0.5f)),
+                                              _mm_castps_si128(_mm_set1_ps(-0.5f)))));
+    return _mm_add_epi32(q, _mm_cvttps_epi32(g));
+}
+
+/* fog_value() in lanes */
+PIXEL_STEP __m128 fog_value4(__m128 z) {
+    const __m128 lo = _mm_set1_ps(1.0f), hi = _mm_set1_ps(255.9999f);
+    __m128 q = _mm_mul_ps(_mm_set1_ps(rd_fog.density), z), pos, t0, t1;
+    __m128i bits, e, i, big;
+    _Alignas(16) int at[4];
+    q = _mm_castsi128_ps(sel128(_mm_castps_si128(_mm_cmpge_ps(q, lo)), _mm_castps_si128(q), _mm_castps_si128(lo)));
+    q = _mm_castsi128_ps(sel128(_mm_castps_si128(_mm_cmpgt_ps(q, hi)), _mm_castps_si128(hi), _mm_castps_si128(q)));
+    bits = _mm_castps_si128(q);     /* q = m 2^e, m in [0.5, 1) */
+    e = _mm_sub_epi32(_mm_srli_epi32(bits, 23), _mm_set1_epi32(126));
+    bits = _mm_or_si128(_mm_and_si128(bits, _mm_set1_epi32(0x007FFFFF)), _mm_set1_epi32(0x3F000000));
+    pos = _mm_add_ps(_mm_mul_ps(_mm_sub_ps(_mm_mul_ps(_mm_castsi128_ps(bits), _mm_set1_ps(2.0f)), lo), _mm_set1_ps(16.0f)),
+                     _mm_cvtepi32_ps(_mm_slli_epi32(_mm_sub_epi32(e, _mm_set1_epi32(1)), 4)));
+    i = _mm_cvttps_epi32(pos);
+    /* from 0 to 127: at 127 the last entry, the one after not read */
+    big = _mm_cmpgt_epi32(i, _mm_set1_epi32(126));
+    _mm_store_si128((__m128i*)at, sel128(big, _mm_set1_epi32(126), i));
+    t0 = _mm_setr_ps(rd_fog.table[at[0]], rd_fog.table[at[1]], rd_fog.table[at[2]], rd_fog.table[at[3]]);
+    t1 = _mm_setr_ps(rd_fog.table[at[0] + 1], rd_fog.table[at[1] + 1], rd_fog.table[at[2] + 1], rd_fog.table[at[3] + 1]);
+    t0 = _mm_add_ps(t0, _mm_mul_ps(_mm_sub_ps(t1, t0), _mm_sub_ps(pos, _mm_cvtepi32_ps(i))));
+    return _mm_castsi128_ps(sel128(big, _mm_castps_si128(_mm_set1_ps(rd_fog.table[127])), _mm_castps_si128(t0)));
+}
+
+/* eight ARGB colours, two lanes' fours, to their channels in 16-bit lanes */
+PIXEL_STEP void argb8w(__m128i p, __m128i q, __m128i* a, __m128i* r, __m128i* g, __m128i* b) {
+    const __m128i m = _mm_set1_epi32(255);
+    *a = _mm_packs_epi32(_mm_srli_epi32(p, 24), _mm_srli_epi32(q, 24));
+    *r = _mm_packs_epi32(_mm_and_si128(_mm_srli_epi32(p, 16), m), _mm_and_si128(_mm_srli_epi32(q, 16), m));
+    *g = _mm_packs_epi32(_mm_and_si128(_mm_srli_epi32(p, 8), m), _mm_and_si128(_mm_srli_epi32(q, 8), m));
+    *b = _mm_packs_epi32(_mm_and_si128(p, m), _mm_and_si128(q, m));
+}
+
+/* palette colours at eight places of d: rd_palette's, as fpal's floats are made from them */
+PIXEL_STEP __m128i pal4(const RD_STATE* s, const uint8_t* d, const int* at) {
+    return _mm_setr_epi32((int)rd_palette[(s->palette + d[at[0]]) & 1023], (int)rd_palette[(s->palette + d[at[1]]) & 1023],
+                          (int)rd_palette[(s->palette + d[at[2]]) & 1023], (int)rd_palette[(s->palette + d[at[3]]) & 1023]);
+}
+
+/* eight 16-bit texels at places at of d */
+PIXEL_STEP __m128i tex8(const uint16_t* d, const int* at) {
+    return _mm_setr_epi16((short)d[at[0]], (short)d[at[1]], (short)d[at[2]], (short)d[at[3]],
+                          (short)d[at[4]], (short)d[at[5]], (short)d[at[6]], (short)d[at[7]]);
+}
+
+/* a plane's sums for the four pixels from x, two by two: s holds the pixel before x's (xs's when FIRST) and is left
+   holding the fourth's */
+PIXEL_STEP void sums4(double* s, double d, const int first, __m128d* lo, __m128d* hi) {
+    double a0 = first ? *s : *s + d, a1 = a0 + d, a2 = a1 + d, a3 = a2 + d;
+    *lo = _mm_setr_pd(a0, a1), *hi = _mm_setr_pd(a2, a3);
+    *s = a3;
+}
+
+/* clamp255(to_int((float)(c * rz) + 0.5f)) in lanes, c's sums two by two, rz as doubles two by two */
+PIXEL_STEP __m128i colour4(__m128d lo, __m128d hi, __m128d rlo, __m128d rhi) {
+    __m128 f = _mm_movelh_ps(_mm_cvtpd_ps(_mm_mul_pd(lo, rlo)), _mm_cvtpd_ps(_mm_mul_pd(hi, rhi)));
+    __m128i i = _mm_cvttps_epi32(_mm_add_ps(f, _mm_set1_ps(0.5f)));
+    i = _mm_andnot_si128(_mm_srai_epi32(i, 31), i);
+    return sel128(_mm_cmpgt_epi32(i, _mm_set1_epi32(255)), _mm_set1_epi32(255), i);
+}
+
+/* span's pixels of a triangle with a texture at level p->level (FLAT, TEX and BIL as span's), in SHADE_WON or in DRAW
+   on the sorted translucent list, four at a time from x while four are left: what span's SSE2 block does to each. fz,
+   fu, fv and cs (Gouraud's colour sums c0 c1 c2 c3 o1 o2 o3) hold the sums of the pixel before x (of xs when x is xs)
+   and are left so. Bilinear, it stops before four whose drawn pixels are not all inside the block's guard, for span's
+   code to draw them. The column it stopped at */
+PIXEL_STEP int quad_span(const SETUP* p, WORKER* wk, int y, int xs, int x, int xe, int id, const int mode, const int flat,
+                         const int tex, const int bil, const void* d, int w, int h, double* fz_, double* fu_, double* fv_,
+                         double* cs, const int zconst, float rz0, float fog0) {
+    const RD_STATE* s = p->s;
+    const int uv = s->uv_mode, mu = uv & 2 ? L_CLAMP : uv & 8 ? L_FLIP : L_REPEAT, mv = uv & 1 ? L_CLAMP : uv & 4 ? L_FLIP : L_REPEAT;
+    const int format = s->tex->format, shading = s->shading, tex_alpha = s->tex_alpha, offset = s->offset;
+    const int fogged = p->fogged, table2 = s->fog == RD_FOG_TABLE2, mask = p->dmask, clear0 = p->clear0;
+    const double dz = p->dx[0], du = p->dx[1], dv = p->dx[2];
+    const int* win = &wk->win[(y - wk->band_y) * RD_WIDTH];
+    const float* zrow = &zbuf[y * RD_WIDTH];
+    uint32_t* crow = &cbuf[y * RD_WIDTH];
+    const __m128 wf = _mm_set1_ps((float)w), hf = _mm_set1_ps((float)h), half = _mm_set1_ps(0.5f), one = _mm_set1_ps(1.0f);
+    const __m128 lim = _mm_set1_ps(16777216.0f), absm = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF));
+    const __m128 m1 = _mm_castsi128_ps(_mm_set1_epi32(mask & 1 ? -1 : 0)), m2 = _mm_castsi128_ps(_mm_set1_epi32(mask & 2 ? -1 : 0));
+    const __m128 m4 = _mm_castsi128_ps(_mm_set1_epi32(mask & 4 ? -1 : 0)), m8 = _mm_castsi128_ps(_mm_set1_epi32(mask & 8 ? -1 : 0));
+    const __m128i idv = _mm_set1_epi32(id), wv = _mm_set1_epi32(w), onei = _mm_set1_epi32(1), c255 = _mm_set1_epi32(255);
+    /* the flat triangle's base and offset colours */
+    const __m128i fa = _mm_set1_epi32(p->fbase.a), fr = _mm_set1_epi32(p->fbase.r), fg = _mm_set1_epi32(p->fbase.g),
+                  fb = _mm_set1_epi32(p->fbase.b);
+    const __m128i pa = _mm_set1_epi32(p->foffs.a), pr = _mm_set1_epi32(p->foffs.r), pg = _mm_set1_epi32(p->foffs.g),
+                  pb = _mm_set1_epi32(p->foffs.b);
+    const __m128i kr = _mm_set1_epi32(p->fogc.r), kg = _mm_set1_epi32(p->fogc.g), kb = _mm_set1_epi32(p->fogc.b);
+    /* Gouraud: the colour sums' steps; the offset's only with the offset on */
+    const int nc = flat ? 0 : offset ? 7 : 4, use_alpha = s->use_alpha;
+    const double cd[7] = {p->dx[3], p->dx[4], p->dx[5], p->dx[6], p->dx[8], p->dx[9], p->dx[10]};
+    double fz = *fz_, fu = *fu_, fv = *fv_;
+    int g, ng, k;
+    /* in two passes, so that each four's long chain of steps overlaps the next four's: first the places, weights and
+       which are drawn, then the texels, the colours and the pixels out */
+    for (ng = 0; x + 4 * ng + 4 <= xe; ng++) {
+        const int xg = x + 4 * ng;
+        double z0 = xg > xs ? fz + dz : fz, u0 = xg > xs ? fu + du : fu, v0 = xg > xs ? fv + dv : fv;
+        double z1 = z0 + dz, u1 = u0 + du, v1 = v0 + dv;
+        double z2 = z1 + dz, u2 = u1 + du, v2 = v1 + dv;
+        double z3 = z2 + dz, u3 = u2 + du, v3 = v2 + dv;
+        double c[7][4];
+        __m128 z, rz, u, v, su, sv;
+        __m128i on;
+        __m128d rlo, rhi;
+        for (k = 0; k < nc; k++) {
+            c[k][0] = xg > xs ? cs[k] + cd[k] : cs[k];
+            c[k][1] = c[k][0] + cd[k], c[k][2] = c[k][1] + cd[k], c[k][3] = c[k][2] + cd[k];
+        }
+        if (mode == SHADE_WON) {
+            on = _mm_cmpeq_epi32(_mm_loadu_si128((const __m128i*)&win[xg]), idv);
+            if (_mm_movemask_ps(_mm_castsi128_ps(on)) == 0) {
+                fz = z3, fu = u3, fv = v3;
+                for (k = 0; k < nc; k++) {
+                    cs[k] = c[k][3];
+                }
+                _mm_store_si128((__m128i*)&wk->qon[4 * ng], on);
+                continue;
+            }
+            z = _mm_movelh_ps(_mm_cvtpd_ps(_mm_setr_pd(z0, z1)), _mm_cvtpd_ps(_mm_setr_pd(z2, z3)));
+        } else {
+            /* depth_ok's places and z > 0 */
+            __m128 old = _mm_loadu_ps(&zrow[xg]), t;
+            z = _mm_movelh_ps(_mm_cvtpd_ps(_mm_setr_pd(z0, z1)), _mm_cvtpd_ps(_mm_setr_pd(z2, z3)));
+            t = _mm_or_ps(_mm_or_ps(_mm_and_ps(_mm_cmplt_ps(z, old), m1), _mm_and_ps(_mm_cmpeq_ps(z, old), m2)),
+                          _mm_or_ps(_mm_and_ps(_mm_cmpgt_ps(z, old), m4), _mm_and_ps(_mm_cmpunord_ps(z, old), m8)));
+            on = _mm_castps_si128(_mm_and_ps(t, _mm_cmpgt_ps(z, _mm_setzero_ps())));
+            if (_mm_movemask_ps(_mm_castsi128_ps(on)) == 0) {
+                fz = z3, fu = u3, fv = v3;
+                for (k = 0; k < nc; k++) {
+                    cs[k] = c[k][3];
+                }
+                _mm_store_si128((__m128i*)&wk->qon[4 * ng], on);
+                continue;
+            }
+        }
+        rz = zconst ? _mm_set1_ps(rz0) : _mm_div_ps(one, z);
+        rlo = _mm_cvtps_pd(rz), rhi = _mm_cvtps_pd(_mm_movehl_ps(rz, rz));
+        u = _mm_movelh_ps(_mm_cvtpd_ps(_mm_mul_pd(_mm_setr_pd(u0, u1), rlo)), _mm_cvtpd_ps(_mm_mul_pd(_mm_setr_pd(u2, u3), rhi)));
+        v = _mm_movelh_ps(_mm_cvtpd_ps(_mm_mul_pd(_mm_setr_pd(v0, v1), rlo)), _mm_cvtpd_ps(_mm_mul_pd(_mm_setr_pd(v2, v3), rhi)));
+        su = _mm_mul_ps(u, wf), sv = _mm_mul_ps(v, hf);
+        if (bil) {
+            __m128 ok = _mm_and_ps(_mm_cmplt_ps(_mm_and_ps(su, absm), lim), _mm_cmplt_ps(_mm_and_ps(sv, absm), lim));
+            __m128i ix, iy, x0, x1, y0, y1;
+            int* at = &wk->qat[16 * ng];
+            if (_mm_movemask_ps(_mm_andnot_ps(ok, _mm_castsi128_ps(on))) != 0) {
+                break;
+            }
+            /* bilinear_texels' places and weights; the lanes not drawn read texel (0, 0) */
+            su = _mm_sub_ps(su, half), sv = _mm_sub_ps(sv, half);
+            ix = ifloor4(su), iy = ifloor4(sv);
+            _mm_store_ps(&wk->qax[4 * ng], _mm_sub_ps(su, _mm_cvtepi32_ps(ix)));
+            _mm_store_ps(&wk->qay[4 * ng], _mm_sub_ps(sv, _mm_cvtepi32_ps(iy)));
+            ix = _mm_and_si128(ix, on), iy = _mm_and_si128(iy, on);
+            x0 = wrap4(ix, w, mu), x1 = wrap4(_mm_add_epi32(ix, onei), w, mu);
+            /* the rows under 2^15 and w too: one madd lane multiplies */
+            y0 = _mm_madd_epi16(wrap4(iy, h, mv), wv), y1 = _mm_madd_epi16(wrap4(_mm_add_epi32(iy, onei), h, mv), wv);
+            _mm_store_si128((__m128i*)&at[0], _mm_add_epi32(y0, x0));
+            _mm_store_si128((__m128i*)&at[4], _mm_add_epi32(y0, x1));
+            _mm_store_si128((__m128i*)&at[8], _mm_add_epi32(y1, x0));
+            _mm_store_si128((__m128i*)&at[12], _mm_add_epi32(y1, x1));
+        } else {
+            /* point_texel's place */
+            _mm_store_si128((__m128i*)&wk->qat[16 * ng],
+                            _mm_add_epi32(_mm_madd_epi16(wrap4(ifloor4(sv), h, mv), wv), wrap4(ifloor4(su), w, mu)));
+        }
+        if (!flat) {
+            /* span's base and offset colours, packed as pixels a r g b; the offset's a is 0 */
+            __m128i A = use_alpha ? colour4(_mm_setr_pd(c[0][0], c[0][1]), _mm_setr_pd(c[0][2], c[0][3]), rlo, rhi) : c255;
+            __m128i R = colour4(_mm_setr_pd(c[1][0], c[1][1]), _mm_setr_pd(c[1][2], c[1][3]), rlo, rhi);
+            __m128i G = colour4(_mm_setr_pd(c[2][0], c[2][1]), _mm_setr_pd(c[2][2], c[2][3]), rlo, rhi);
+            __m128i B = colour4(_mm_setr_pd(c[3][0], c[3][1]), _mm_setr_pd(c[3][2], c[3][3]), rlo, rhi);
+            _mm_store_si128((__m128i*)&wk->qbase[4 * ng], _mm_or_si128(_mm_or_si128(_mm_slli_epi32(A, 24), _mm_slli_epi32(R, 16)),
+                                                                       _mm_or_si128(_mm_slli_epi32(G, 8), B)));
+            if (offset) {
+                R = colour4(_mm_setr_pd(c[4][0], c[4][1]), _mm_setr_pd(c[4][2], c[4][3]), rlo, rhi);
+                G = colour4(_mm_setr_pd(c[5][0], c[5][1]), _mm_setr_pd(c[5][2], c[5][3]), rlo, rhi);
+                B = colour4(_mm_setr_pd(c[6][0], c[6][1]), _mm_setr_pd(c[6][2], c[6][3]), rlo, rhi);
+                _mm_store_si128((__m128i*)&wk->qoffs[4 * ng], _mm_or_si128(_mm_slli_epi32(R, 16), _mm_or_si128(_mm_slli_epi32(G, 8), B)));
+            }
+            for (k = 0; k < nc; k++) {
+                cs[k] = c[k][3];
+            }
+        }
+        fz = z3, fu = u3, fv = v3;
+        _mm_store_si128((__m128i*)&wk->qon[4 * ng], on);
+        _mm_store_ps(&wk->qz[4 * ng], z);
+    }
+    for (g = 0; g < ng; g++) {
+        const int xg = x + 4 * g;
+        const int* at = &wk->qat[16 * g];
+        const __m128i on = _mm_load_si128((const __m128i*)&wk->qon[4 * g]);
+        __m128 z;
+        __m128i A, R, G, B, c, ba = fa, br = fr, bg = fg, bb = fb, oa = pa, or_ = pr, og = pg, ob = pb;
+        if (_mm_movemask_ps(_mm_castsi128_ps(on)) == 0) {
+            continue;
+        }
+        z = _mm_load_ps(&wk->qz[4 * g]);
+        if (!flat) {
+            c = _mm_load_si128((const __m128i*)&wk->qbase[4 * g]);
+            ba = _mm_srli_epi32(c, 24), br = _mm_and_si128(_mm_srli_epi32(c, 16), c255);
+            bg = _mm_and_si128(_mm_srli_epi32(c, 8), c255), bb = _mm_and_si128(c, c255);
+            if (offset) {
+                c = _mm_load_si128((const __m128i*)&wk->qoffs[4 * g]);
+                oa = _mm_setzero_si128(), or_ = _mm_srli_epi32(c, 16);
+                og = _mm_and_si128(_mm_srli_epi32(c, 8), c255), ob = _mm_and_si128(c, c255);
+            }
+        }
+        if (bil) {
+            const __m128 ax = _mm_load_ps(&wk->qax[4 * g]), ay = _mm_load_ps(&wk->qay[4 * g]);
+            __m128 bx, by;
+            __m128i ta, tr, tg, tb, la, lr, lg, lb;
+            /* a palette's texels, bilinear (kinds 8, 9): span does not send those here yet */
+            if (tex == 2) {
+                argb8w(pal4(s, d, &at[0]), pal4(s, d, &at[4]), &ta, &tr, &tg, &tb);
+                argb8w(pal4(s, d, &at[8]), pal4(s, d, &at[12]), &la, &lr, &lg, &lb);
+            } else {
+                texels16w(format, tex8(d, &at[0]), &ta, &tr, &tg, &tb);
+                texels16w(format, tex8(d, &at[8]), &la, &lr, &lg, &lb);
+            }
+            bx = _mm_sub_ps(one, ax), by = _mm_sub_ps(one, ay);
+            A = mix4(ta, la, bx, ax, by, ay);
+            R = mix4(tr, lr, bx, ax, by, ay);
+            G = mix4(tg, lg, bx, ax, by, ay);
+            B = mix4(tb, lb, bx, ax, by, ay);
+        } else if (tex == 2) {
+            c = pal4(s, d, at);
+            A = _mm_srli_epi32(c, 24);
+            R = _mm_and_si128(_mm_srli_epi32(c, 16), c255);
+            G = _mm_and_si128(_mm_srli_epi32(c, 8), c255);
+            B = _mm_and_si128(c, c255);
+        } else {
+            const __m128i z0 = _mm_setzero_si128();
+            const uint16_t* t16 = d;
+            texels16w(format, _mm_setr_epi16((short)t16[at[0]], (short)t16[at[1]], (short)t16[at[2]], (short)t16[at[3]], 0, 0, 0, 0),
+                      &A, &R, &G, &B);
+            A = _mm_unpacklo_epi16(A, z0), R = _mm_unpacklo_epi16(R, z0);
+            G = _mm_unpacklo_epi16(G, z0), B = _mm_unpacklo_epi16(B, z0);
+        }
+        if (!tex_alpha) {
+            A = c255;
+        }
+        switch (shading) {
+        case RD_DECAL:
+            break;
+        case RD_MODULATE:
+            R = div255q(_mm_madd_epi16(R, br)), G = div255q(_mm_madd_epi16(G, bg)), B = div255q(_mm_madd_epi16(B, bb));
+            break;
+        case RD_DECAL_ALPHA: {
+            __m128i na = _mm_sub_epi32(c255, A);
+            R = div255q(_mm_add_epi32(_mm_madd_epi16(R, A), _mm_madd_epi16(br, na)));
+            G = div255q(_mm_add_epi32(_mm_madd_epi16(G, A), _mm_madd_epi16(bg, na)));
+            B = div255q(_mm_add_epi32(_mm_madd_epi16(B, A), _mm_madd_epi16(bb, na)));
+            A = ba;
+            break;
+        }
+        default:
+            A = div255q(_mm_madd_epi16(A, ba));
+            R = div255q(_mm_madd_epi16(R, br)), G = div255q(_mm_madd_epi16(G, bg)), B = div255q(_mm_madd_epi16(B, bb));
+            break;
+        }
+        if (offset) {
+            A = _mm_min_epi16(_mm_add_epi32(A, oa), c255);
+            R = _mm_min_epi16(_mm_add_epi32(R, or_), c255);
+            G = _mm_min_epi16(_mm_add_epi32(G, og), c255);
+            B = _mm_min_epi16(_mm_add_epi32(B, ob), c255);
+        }
+        if (fogged) {
+            __m128 f = zconst ? _mm_set1_ps(fog0) : fog_value4(z);
+            if (table2) {
+                A = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(f, _mm_set1_ps(255.0f)), half));
+                R = kr, G = kg, B = kb;
+            } else {
+                A = fog4(A, A, f);
+                R = fog4(R, kr, f), G = fog4(G, kg, f), B = fog4(B, kb, f);
+            }
+        }
+        /* packed as span's: each channel taken into 0 to 255, then b g r a in a pixel's bytes */
+        c = _mm_packus_epi16(_mm_packs_epi32(B, G), _mm_packs_epi32(R, A));
+        c = _mm_unpacklo_epi16(_mm_unpacklo_epi8(c, _mm_srli_si128(c, 4)),
+                               _mm_unpacklo_epi8(_mm_srli_si128(c, 8), _mm_srli_si128(c, 12)));
+        if (mode == SHADE_WON) {
+            _mm_storeu_si128((__m128i*)&crow[xg], sel128(on, c, _mm_loadu_si128((const __m128i*)&crow[xg])));
+        } else {
+            /* the fragments in x order, as span adds them */
+            _Alignas(16) uint32_t o[4];
+            int k = _mm_movemask_ps(_mm_castsi128_ps(on)), i;
+            _mm_store_si128((__m128i*)o, c);
+            for (i = 0; i < 4; i++) {
+                if ((k >> i & 1) && !(clear0 && o[i] >> 24 == 0)) {
+                    add_frag(wk, y * RD_WIDTH + xg + i, wk->qz[4 * g + i], o[i], p->order);
+                }
+            }
+        }
+    }
+    x += 4 * ng;
+    *fz_ = fz, *fu_ = fu, *fv_ = fv;
+    return x;
+}
+
+/* span's pixels of an untextured Gouraud triangle in SHADE_WON, four at a time from x while four are left: what span's
+   general code does to each. The sums (1/w, the colours and the offset colours over w) hold the pixel before x's (xs's
+   when x is xs) and are left so. The column it stopped at */
+PIXEL_STEP int quad_gouraud(const SETUP* p, WORKER* wk, int y, int xs, int x, int xe, int id, double* fz, double* c0,
+                            double* c1, double* c2, double* c3, double* o1, double* o2, double* o3, const int zconst,
+                            float rz0, float fog0) {
+    const RD_STATE* s = p->s;
+    const int offset = s->offset, use_alpha = s->use_alpha, fogged = p->fogged, table2 = s->fog == RD_FOG_TABLE2;
+    const int* win = &wk->win[(y - wk->band_y) * RD_WIDTH];
+    uint32_t* crow = &cbuf[y * RD_WIDTH];
+    const __m128i idv = _mm_set1_epi32(id), c255 = _mm_set1_epi32(255);
+    const __m128i kr = _mm_set1_epi32(p->fogc.r), kg = _mm_set1_epi32(p->fogc.g), kb = _mm_set1_epi32(p->fogc.b);
+    for (; x + 4 <= xe; x += 4) {
+        const int first = x == xs;
+        const __m128i on = _mm_cmpeq_epi32(_mm_loadu_si128((const __m128i*)&win[x]), idv);
+        __m128d zl, zh, al, ah, rl, rh, gl, gh, bl, bh, ol, oh, rlo, rhi;
+        __m128 z, rz;
+        __m128i A, R, G, B;
+        sums4(fz, p->dx[0], first, &zl, &zh);
+        sums4(c0, p->dx[3], first, &al, &ah);
+        sums4(c1, p->dx[4], first, &rl, &rh);
+        sums4(c2, p->dx[5], first, &gl, &gh);
+        sums4(c3, p->dx[6], first, &bl, &bh);
+        if (_mm_movemask_ps(_mm_castsi128_ps(on)) == 0) {
+            if (offset) {
+                sums4(o1, p->dx[8], first, &ol, &oh);
+                sums4(o2, p->dx[9], first, &ol, &oh);
+                sums4(o3, p->dx[10], first, &ol, &oh);
+            }
+            continue;
+        }
+        z = _mm_movelh_ps(_mm_cvtpd_ps(zl), _mm_cvtpd_ps(zh));
+        rz = zconst ? _mm_set1_ps(rz0) : _mm_div_ps(_mm_set1_ps(1.0f), z);
+        rlo = _mm_cvtps_pd(rz), rhi = _mm_cvtps_pd(_mm_movehl_ps(rz, rz));
+        A = use_alpha ? colour4(al, ah, rlo, rhi) : c255;
+        R = colour4(rl, rh, rlo, rhi);
+        G = colour4(gl, gh, rlo, rhi);
+        B = colour4(bl, bh, rlo, rhi);
+        if (offset) {
+            /* both 0 to 255 */
+            sums4(o1, p->dx[8], first, &ol, &oh);
+            R = _mm_min_epi16(_mm_add_epi32(R, colour4(ol, oh, rlo, rhi)), c255);
+            sums4(o2, p->dx[9], first, &ol, &oh);
+            G = _mm_min_epi16(_mm_add_epi32(G, colour4(ol, oh, rlo, rhi)), c255);
+            sums4(o3, p->dx[10], first, &ol, &oh);
+            B = _mm_min_epi16(_mm_add_epi32(B, colour4(ol, oh, rlo, rhi)), c255);
+        }
+        if (fogged) {
+            /* fog()'s steps; at f 0 and 1 its sums give what its shortcuts do */
+            __m128 f = zconst ? _mm_set1_ps(fog0) : fog_value4(z);
+            if (table2) {
+                A = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(f, _mm_set1_ps(255.0f)), _mm_set1_ps(0.5f)));
+                R = kr, G = kg, B = kb;
+            } else {
+                R = fog4(R, kr, f), G = fog4(G, kg, f), B = fog4(B, kb, f);
+            }
+        }
+        /* pack()'s */
+        A = _mm_or_si128(_mm_or_si128(_mm_slli_epi32(A, 24), _mm_slli_epi32(R, 16)), _mm_or_si128(_mm_slli_epi32(G, 8), B));
+        _mm_storeu_si128((__m128i*)&crow[x], sel128(on, A, _mm_loadu_si128((const __m128i*)&crow[x])));
+    }
+    return x;
+}
+#endif
+
 /* p's pixels xs to xe - 1 of row y: TEX 0 none, 1 a 16-bit format, 2 a palette's */
 /* the depth pass gives the column after the last it took, 0 for none */
 PIXEL_STEP int span(const SETUP* p, WORKER* wk, int y, int xs, int xe, int id, const int mode, const int flat,
@@ -946,9 +1507,35 @@ PIXEL_STEP int span(const SETUP* p, WORKER* wk, int y, int xs, int xe, int id, c
             }
         }
     }
+#if defined(RD_SSE2)
+    /* four at a time: quad_span takes the textured kinds but the bilinear palette ones (8, 9), in SHADE_WON or on the
+       sorted translucent list; quad_gouraud the untextured Gouraud one (0) in SHADE_WON. The code below takes the
+       pixels they leave: the row's last ones and any four they stop before */
+    const int quad = tex && (tex == 1 || !bil) && p->level >= 0 && (mode == SHADE_WON || (list == RD_TRANS && !nosort));
+    const int quadg = mode == SHADE_WON && !flat && !tex;
+    int qnext = xs;
+#endif
     for (x = xs; x < xe; x++) {
         float z, rz, u = 0, v = 0;
         COLOR base, offs, c;
+#if defined(RD_SSE2)
+        if (quad && x >= qnext) {
+            double cs[7] = {c0, c1, c2, c3, o1, o2, o3};
+            x = quad_span(p, wk, y, xs, x, xe, id, mode, flat, tex, bil, d, w, h, &fz, &fu, &fv, cs, zconst, rz0, fog0);
+            c0 = cs[0], c1 = cs[1], c2 = cs[2], c3 = cs[3], o1 = cs[4], o2 = cs[5], o3 = cs[6];
+            if (x >= xe) {
+                break;
+            }
+            qnext = x + 4;
+        }
+        if (quadg && x >= qnext) {
+            x = quad_gouraud(p, wk, y, xs, x, xe, id, &fz, &c0, &c1, &c2, &c3, &o1, &o2, &o3, zconst, rz0, fog0);
+            if (x >= xe) {
+                break;
+            }
+            qnext = xe;
+        }
+#endif
         if (x > xs) {
             fz += dz;
             if (tex) {
@@ -1199,21 +1786,46 @@ PIXEL_STEP int span(const SETUP* p, WORKER* wk, int y, int xs, int xe, int id, c
     return 0;
 }
 
-#define SPAN(mode, flat, tex, bil) span(p, wk, y, xs, xe, id, mode, flat, tex, bil)
-
+/* each kind's span in a function of its own, in DRAW and in SHADE_WON: inlined all into raster they made one function
+   too large for the compiler to keep its loops' values in registers */
+#if defined(__GNUC__)
+#define SPAN_FN static __attribute__((noinline)) void
+#else
+#define SPAN_FN static void
+#endif
+#define SPAN_KIND(k, flat, tex, bil)                                                                                   \
+    SPAN_FN span_draw_##k(const SETUP* p, WORKER* wk, int y, int xs, int xe, int id) {                                 \
+        span(p, wk, y, xs, xe, id, DRAW, flat, tex, bil);                                                              \
+    }                                                                                                                  \
+    SPAN_FN span_won_##k(const SETUP* p, WORKER* wk, int y, int xs, int xe, int id) {                                  \
+        span(p, wk, y, xs, xe, id, SHADE_WON, flat, tex, bil);                                                         \
+    }
 /* by kind: whether flat, the texture's kind, and bilinear */
+SPAN_KIND(0, 0, 0, 0)
+SPAN_KIND(1, 1, 0, 0)
+SPAN_KIND(2, 0, 1, 0)
+SPAN_KIND(3, 1, 1, 0)
+SPAN_KIND(4, 0, 2, 0)
+SPAN_KIND(5, 1, 2, 0)
+SPAN_KIND(6, 0, 1, 1)
+SPAN_KIND(7, 1, 1, 1)
+SPAN_KIND(8, 0, 2, 1)
+SPAN_KIND(9, 1, 2, 1)
+
+#define SPAN(k) (mode == SHADE_WON ? span_won_##k : span_draw_##k)(p, wk, y, xs, xe, id)
+
 PIXEL_STEP void span_kind(const SETUP* p, WORKER* wk, int y, int xs, int xe, int id, const int mode) {
     switch (p->kind) {
-    case 0: SPAN(mode, 0, 0, 0); break;
-    case 1: SPAN(mode, 1, 0, 0); break;
-    case 2: SPAN(mode, 0, 1, 0); break;
-    case 3: SPAN(mode, 1, 1, 0); break;
-    case 4: SPAN(mode, 0, 2, 0); break;
-    case 5: SPAN(mode, 1, 2, 0); break;
-    case 6: SPAN(mode, 0, 1, 1); break;
-    case 7: SPAN(mode, 1, 1, 1); break;
-    case 8: SPAN(mode, 0, 2, 1); break;
-    default: SPAN(mode, 1, 2, 1); break;
+    case 0: SPAN(0); break;
+    case 1: SPAN(1); break;
+    case 2: SPAN(2); break;
+    case 3: SPAN(3); break;
+    case 4: SPAN(4); break;
+    case 5: SPAN(5); break;
+    case 6: SPAN(6); break;
+    case 7: SPAN(7); break;
+    case 8: SPAN(8); break;
+    default: SPAN(9); break;
     }
 }
 
@@ -1414,35 +2026,7 @@ static void lite_points(const SETUP* p, LBUF* b, int first, int last, int y) {
     b->fs[ns] = b->fs[ns - 1], b->fd[ns] = b->fd[ns - 1];
 }
 
-/* the wrap modes, as wrap takes them */
-enum { L_REPEAT, L_CLAMP, L_FLIP };
-
-#if defined(RD_NEON)
-PIXEL_STEP int32x4_t wrap4(int32x4_t x, int n, int mode) {
-    switch (mode) {
-    case L_CLAMP:
-        return vminq_s32(vmaxq_s32(x, vdupq_n_s32(0)), vdupq_n_s32(n - 1));
-    case L_FLIP:
-        x = vandq_s32(x, vdupq_n_s32(2 * n - 1));
-        return vbslq_s32(vcltq_s32(x, vdupq_n_s32(n)), x, vsubq_s32(vdupq_n_s32(2 * n - 1), x));
-    default:
-        return vandq_s32(x, vdupq_n_s32(n - 1));
-    }
-}
-#elif defined(RD_SSE2)
-PIXEL_STEP __m128i wrap4(__m128i x, int n, int mode) {
-    switch (mode) {
-    case L_CLAMP:
-        x = _mm_andnot_si128(_mm_srai_epi32(x, 31), x);
-        return sel128(_mm_cmpgt_epi32(x, _mm_set1_epi32(n - 1)), _mm_set1_epi32(n - 1), x);
-    case L_FLIP:
-        x = _mm_and_si128(x, _mm_set1_epi32(2 * n - 1));
-        return sel128(_mm_cmplt_epi32(x, _mm_set1_epi32(n)), x, _mm_sub_epi32(_mm_set1_epi32(2 * n - 1), x));
-    default:
-        return _mm_and_si128(x, _mm_set1_epi32(n - 1));
-    }
-}
-
+#if defined(RD_SSE2)
 /* 4 bytes from the low ones of 4 lanes, each 0 to 255 */
 PIXEL_STEP void store4_u8(uint8_t* o, __m128i k) {
     int n;
@@ -1512,21 +2096,6 @@ static void lite_places(const SETUP* p, LBUF* b, int count, int w, int h) {
 #endif
     }
 }
-
-#if defined(RD_NEON)
-/* ifloor's, 4 at a time */
-PIXEL_STEP int32x4_t ifloor4(float32x4_t f) {
-    uint32x4_t in = vandq_u32(vcgeq_f32(f, vdupq_n_f32(-2147483648.0f)), vcltq_f32(f, vdupq_n_f32(2147483648.0f)));
-    int32x4_t t = vbslq_s32(in, vcvtq_s32_f32(f), vdupq_n_s32(INT_MIN));
-    return vaddq_s32(t, vreinterpretq_s32_u32(vandq_u32(vcltq_f32(f, vcvtq_f32_s32(t)), in)));
-}
-#elif defined(RD_SSE2)
-PIXEL_STEP __m128i ifloor4(__m128 f) {
-    __m128i t = _mm_cvttps_epi32(f);
-    __m128i m = _mm_andnot_si128(_mm_cmpeq_epi32(t, _mm_set1_epi32(INT_MIN)), _mm_castps_si128(_mm_cmplt_ps(f, _mm_cvtepi32_ps(t))));
-    return _mm_add_epi32(t, m);
-}
-#endif
 
 /* nearest: the texels' places as the exact span takes them, its sums from the row's start xs, so the sprites' texels
    are the exact ones */
@@ -2266,37 +2835,39 @@ static void log_frame(void) {
 
 /* row y's translucent fragments, far to near, into the frame */
 static void resolve_row(const WORKER* w, int y) {
-    int idx[MAX_LAYERS], at;
+    FRAG k[MAX_LAYERS];     /* the pixel's fragments, copied as they are sorted: no list walked to compare */
+    int at;
     for (at = y * RD_WIDTH; at < y * RD_WIDTH + draw_w; at++) {
         int n = 0, i, f = fhead[at];
+        uint32_t d;
         if (f < 0) {
             continue;
         }
         if (w->frags[f].next < 0 && at != dbg_pix) {
-            cbuf[at] = blend(tstate[w->frags[f].order], unpack(w->frags[f].color), cbuf[at]);
+            cbuf[at] = blend_argb(tstate[w->frags[f].order], w->frags[f].color, cbuf[at]);
             continue;
         }
         for (; f >= 0 && n < MAX_LAYERS; f = w->frags[f].next) {
             /* by depth, then order: the list runs newest first */
-            const FRAG* p = &w->frags[f];
+            const FRAG p = w->frags[f];
             for (i = n; i > 0; i--) {
-                const FRAG* q = &w->frags[idx[i - 1]];
-                if (q->z < p->z || (q->z == p->z && q->order < p->order)) {
+                if (k[i - 1].z < p.z || (k[i - 1].z == p.z && k[i - 1].order < p.order)) {
                     break;
                 }
-                idx[i] = idx[i - 1];
+                k[i] = k[i - 1];
             }
-            idx[i] = f;
+            k[i] = p;
             n++;
         }
+        d = cbuf[at];
         for (i = 0; i < n; i++) {
-            const FRAG* p = &w->frags[idx[i]];
             if (at == dbg_pix) {
-                fprintf(dbg_log, "pixel: under %08X, z %g tri %d st %d colour %08X\n", cbuf[at], p->z, p->order,
-                        rd_frame->tris[RD_TRANS][p->order].state, p->color);
+                fprintf(dbg_log, "pixel: under %08X, z %g tri %d st %d colour %08X\n", d, k[i].z, k[i].order,
+                        rd_frame->tris[RD_TRANS][k[i].order].state, k[i].color);
             }
-            cbuf[at] = blend(tstate[p->order], unpack(p->color), cbuf[at]);
+            d = blend_argb(tstate[k[i].order], k[i].color, d);
         }
+        cbuf[at] = d;
     }
 }
 
@@ -2334,20 +2905,14 @@ static void background_row(int y) {
     }
 }
 
-/* the triangles in the worker's bands, in order; 0 when there is no memory for them */
-static int bin_tris(WORKER* w) {
-    int nb = (draw_h + BAND - 1) / BAND, i, b, n, at[MAX_BANDS];
-    if (w->win == NULL && (w->win = malloc(BAND * RD_WIDTH * sizeof *w->win)) == NULL) {
-        return 0;
-    }
-    if (lite && w->lb == NULL && (w->lb = malloc(sizeof *w->lb)) == NULL) {
-        return 0;
-    }
+/* triangles from to to - 1, a chunk, binned by band; 0 when there is no memory for them (and none binned) */
+static int bin_chunk(CHUNKBIN* w, int from, int to) {
+    int nb = nbands, i, b, n, at[MAX_BANDS];
     memset(w->bin_at, 0, sizeof w->bin_at);
-    for (i = 0; i < ntotal; i++) {
+    for (i = from; i < to; i++) {
         const SETUP* p = &setups[i];
         if (p->y1 > p->y0) {
-            for (b = first_band(w, p->y0 / BAND); b <= (p->y1 - 1) / BAND; b += nworkers) {
+            for (b = p->y0 / BAND; b <= (p->y1 - 1) / BAND; b++) {
                 w->bin_at[b + 1]++;
             }
         }
@@ -2358,15 +2923,33 @@ static int bin_tris(WORKER* w) {
     n = w->bin_at[nb];
     if (n > w->maxbin) {
         int* q = realloc(w->bin, (size_t)n * sizeof *q);
-        int16_t(*sp)[2] = q != NULL ? realloc(w->spans, (size_t)n * BAND * sizeof *sp) : NULL;
-        if (q != NULL) {
-            w->bin = q;
-        }
-        if (sp == NULL) {
+        if (q == NULL) {
+            memset(w->bin_at, 0, sizeof w->bin_at);
             return 0;
         }
-        w->spans = sp;
+        w->bin = q;
         w->maxbin = n;
+    }
+    memcpy(at, w->bin_at, sizeof at);
+    for (i = from; i < to; i++) {
+        const SETUP* p = &setups[i];
+        if (p->y1 > p->y0) {
+            for (b = p->y0 / BAND; b <= (p->y1 - 1) / BAND; b++) {
+                w->bin[at[b]++] = i;
+            }
+        }
+    }
+    return 1;
+}
+
+/* the worker's buffers for drawing bands; 0 when there is no memory for them */
+static int ready_worker(WORKER* w) {
+    int i;
+    if (w->win == NULL && (w->win = malloc(BAND * RD_WIDTH * sizeof *w->win)) == NULL) {
+        return 0;
+    }
+    if (lite && w->lb == NULL && (w->lb = malloc(sizeof *w->lb)) == NULL) {
+        return 0;
     }
     if (ntotal > w->maxwon) {
         int* q = realloc(w->won, (size_t)ntotal * sizeof *q);
@@ -2376,16 +2959,38 @@ static int bin_tris(WORKER* w) {
         w->won = q;
         w->maxwon = ntotal;
     }
-    memcpy(at, w->bin_at, sizeof at);
     for (i = 0; i < ntotal; i++) {
-        const SETUP* p = &setups[i];
-        if (p->y1 > p->y0) {
-            for (b = first_band(w, p->y0 / BAND); b <= (p->y1 - 1) / BAND; b += nworkers) {
-                w->bin[at[b]++] = i;
-            }
-        }
+        w->won[i] = -1;
     }
     return 1;
+}
+
+/* band's triangles into w->list, in order; their count, -1 when there is no memory for them */
+static int band_list(WORKER* w, int band) {
+    int n = 0, v;
+    for (v = 0; v < nchunks; v++) {
+        n += chunks[v].bin_at[band + 1] - chunks[v].bin_at[band];
+    }
+    if (n > w->maxlist) {
+        int* q = realloc(w->list, (size_t)n * sizeof *q);
+        int16_t(*sp)[2] = q != NULL ? realloc(w->spans, (size_t)n * BAND * sizeof *sp) : NULL;
+        if (q != NULL) {
+            w->list = q;
+        }
+        if (sp == NULL) {
+            return -1;
+        }
+        w->spans = sp;
+        w->maxlist = n;
+    }
+    n = 0;
+    for (v = 0; v < nchunks; v++) {
+        const CHUNKBIN* o = &chunks[v];
+        int k = o->bin_at[band + 1] - o->bin_at[band];
+        memcpy(&w->list[n], &o->bin[o->bin_at[band]], (size_t)k * sizeof *w->list);
+        n += k;
+    }
+    return n;
 }
 
 /* a row of the drawn frame out as RGB565, written in order and never read */
@@ -2434,7 +3039,11 @@ static void row565(uint16_t* o, const uint32_t* c) {
 /* a band: its background, the opaque triangles' depths and then their colours, each pixel shaded once as the PowerVR2
    does it, the rest drawn in order, the translucent fragments resolved, and the rows out */
 static void draw_band(WORKER* w, int band) {
-    int ya = band * BAND, yb = ya + BAND < draw_h ? ya + BAND : draw_h, i, j, x, y;
+    int ya = band * BAND, yb = ya + BAND < draw_h ? ya + BAND : draw_h, i, j, x, y, n = band_list(w, band);
+    const int* list = w->list;
+    if (n < 0) {
+        return;
+    }
     w->band = band;
     w->band_y = ya;
     w->nfrags = 0;
@@ -2446,16 +3055,16 @@ static void draw_band(WORKER* w, int band) {
     for (i = 0; i < (yb - ya) * RD_WIDTH; i++) {
         w->win[i] = -1;
     }
-    for (i = w->bin_at[band]; i < w->bin_at[band + 1] && setups[w->bin[i]].list == RD_OPAQUE; i++) {
-        raster(&setups[w->bin[i]], w, ya, yb, DEPTH, w->bin[i], &w->spans[(i - w->bin_at[band]) * BAND]);
+    for (i = 0; i < n && setups[list[i]].list == RD_OPAQUE; i++) {
+        raster(&setups[list[i]], w, ya, yb, DEPTH, list[i], &w->spans[i * BAND]);
     }
-    for (j = w->bin_at[band]; j < i; j++) {
-        if (w->won[w->bin[j]] == band) {
-            raster(&setups[w->bin[j]], w, ya, yb, SHADE_WON, w->bin[j], &w->spans[(j - w->bin_at[band]) * BAND]);
+    for (j = 0; j < i; j++) {
+        if (w->won[list[j]] == band) {
+            raster(&setups[list[j]], w, ya, yb, SHADE_WON, list[j], &w->spans[j * BAND]);
         }
     }
-    for (; i < w->bin_at[band + 1]; i++) {
-        raster(&setups[w->bin[i]], w, ya, yb, DRAW, w->bin[i], NULL);
+    for (; i < n; i++) {
+        raster(&setups[list[i]], w, ya, yb, DRAW, list[i], NULL);
     }
     for (y = ya; y < yb; y++) {
         if (!row_on(y)) {
@@ -2482,32 +3091,40 @@ static void draw_band(WORKER* w, int band) {
     }
 }
 
-/* phase 0: set up a share of the triangles; 1: draw the worker's bands */
+/* a frame's work: chunks of triangles set up and binned while any are left, then, once all are, bands drawn while any
+   are left. A worker that wakes late finds the work taken and the frame maybe ended: it touches nothing of the frame */
 static void work(WORKER* w) {
-    int i;
-    if (phase == 0) {
-        int per = (ntotal + nworkers - 1) / nworkers, end = (w->index + 1) * per, base[RD_LISTS + 1], list = 0;
+    int c, b, i, ok;
+    while ((c = take(&next_chunk)) < nchunks) {
+        int from = c * CHUNK, end = from + CHUNK < ntotal ? from + CHUNK : ntotal, list = 0, base[RD_LISTS + 1];
         base[0] = 0;
         for (i = 0; i < RD_LISTS; i++) {
             base[i + 1] = base[i] + rd_frame->ntris[i];
         }
-        for (i = w->index * per; i < end && i < ntotal; i++) {
+        for (i = from; i < end; i++) {
             while (i >= base[list + 1]) {
                 list++;
             }
             setup_tri(&setups[i], list, &rd_frame->tris[list][i - base[list]], i - base[list]);
         }
+        bin_chunk(&chunks[c], from, end);
+        finished(&chunks_done);
+    }
+    if (__atomic_load_n(&next_band, __ATOMIC_RELAXED) >= nbands) {
         return;
     }
+    wait_count(&chunks_done, nchunks);
     w->tex.s = NULL;
-    if (!bin_tris(w)) {
+    /* without memory a worker leaves the bands to the others; the main thread takes its share and skips them */
+    ok = ready_worker(w);
+    if (!ok && w != &workers[0]) {
         return;
     }
-    for (i = 0; i < ntotal; i++) {
-        w->won[i] = -1;
-    }
-    for (i = first_band(w, 0); i * BAND < draw_h; i += nworkers) {
-        draw_band(w, i);
+    while ((b = take(&next_band)) < nbands) {
+        if (ok) {
+            draw_band(w, b);
+        }
+        finished(&bands_done);
     }
 }
 
@@ -2553,16 +3170,16 @@ static void start_workers(void) {
     }
 }
 
-static void run_phase(int p) {
+/* all the frame's work done, the main thread working too; the workers still waking are collected next frame */
+static void run_frame(void) {
     int i;
-    phase = p;
+    next_chunk = chunks_done = next_band = bands_done = 0;
     for (i = 1; i < nworkers; i++) {
         rd_sem_post(workers[i].go);
     }
+    waiting = nworkers - 1;
     work(&workers[0]);
-    for (i = 1; i < nworkers; i++) {
-        rd_sem_wait(done);
-    }
+    wait_count(&bands_done, nbands);
 }
 
 static double now_ms(void) {
@@ -2613,6 +3230,10 @@ static void end_frame(void) {
     if (nworkers == 0) {
         start_workers();
     }
+    /* the workers that woke after the last frame ended have taken nothing; all are idle from here */
+    for (; waiting > 0; waiting--) {
+        rd_sem_wait(done);
+    }
     take_quality();
     log_frame();
     save_frame();
@@ -2653,8 +3274,18 @@ static void end_frame(void) {
             background[i].x /= scale, background[i].y /= scale;
         }
     }
-    run_phase(0);
-    run_phase(1);
+    nbands = (draw_h + BAND - 1) / BAND;
+    nchunks = (ntotal + CHUNK - 1) / CHUNK;
+    if (nchunks > maxchunks) {
+        CHUNKBIN* q = realloc(chunks, (size_t)nchunks * sizeof *q);
+        if (q == NULL) {
+            return;
+        }
+        memset(q + maxchunks, 0, (size_t)(nchunks - maxchunks) * sizeof *q);
+        chunks = q;
+        maxchunks = nchunks;
+    }
+    run_frame();
     if (dbg_log != NULL) {
         fclose(dbg_log);
         dbg_log = NULL;
