@@ -71,10 +71,11 @@ const HOST_INPUT* host_input(void) {
 static unsigned presented;
 static int switch_req;      /* F9 */
 static int coin_req;
+static int pause_req;       /* MVC2_PRESS's pause: a test's own, the pause kept MVC2_PAUSE_TURNS (60) turns */
 static int test_run;        /* MVC2_FRAMES: the press list is the only input */
 static int console_read = 1;    /* stderr outlives the game: a file, a pipe or the terminal it was started from */
 
-/* MVC2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin and switch
+/* MVC2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin, switch and pause
    happen at n */
 static uint32_t pressed(int side) {
     static const struct {
@@ -85,6 +86,7 @@ static uint32_t pressed(int side) {
         { "b1", JVS_B1 }, { "b2", JVS_B2 }, { "b3", JVS_B3 }, { "b4", JVS_B4 }, { "b5", JVS_B5 }, { "b6", JVS_B6 },
     };
     static unsigned coin_at = ~0u;      /* a coin is one turn's: netplay's turns waiting for the other side read again */
+    static unsigned pause_at = ~0u;
     const char* p = getenv("MVC2_PRESS");
     uint32_t bits = 0;
     while (p != NULL && *p != 0) {
@@ -98,6 +100,11 @@ static uint32_t pressed(int side) {
             coin_at != at) {
             coin_req = 1;
             coin_at = at;
+        }
+        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "pause") == 0 &&
+            pause_at != at && side == 0) {
+            pause_req = 1;
+            pause_at = at;
         }
         if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented >= at && presented < at + 5) {
             const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
@@ -114,6 +121,49 @@ static uint32_t pressed(int side) {
 }
 
 static int hunting, hunt_done;
+
+/* P (when no control has it) or Pause: the game stops on its frame, PAUSED on it, its sound held. No game frame runs
+   until it ends. Not in netplay, or while a replay plays */
+static int paused, pause_turns;
+
+static void pause_ask(void) {
+#ifdef MVC2_NETPLAY
+    if (net_on()) {
+        host_log("pause: not now: netplay");
+        return;
+    }
+#endif
+    if (hunting) {
+        host_log("pause: not now: a replay plays");
+        return;
+    }
+    paused = !paused;
+    pause_turns = 0;
+    host_log(paused ? "pause: at frame %u" : "pause: on again at frame %u", presented);
+}
+
+static int pause_key(const SDL_Event* e) {
+    int pl, a, k;
+    if (e->type != SDL_EVENT_KEY_DOWN || e->key.repeat) {
+        return 0;
+    }
+    if (key_scancode(e) == SDL_SCANCODE_PAUSE) {
+        return 1;
+    }
+    if (key_scancode(e) != SDL_SCANCODE_P) {
+        return 0;
+    }
+    for (pl = 0; pl < 2; pl++) {
+        for (a = 0; a < ACTIONS; a++) {
+            for (k = 0; k < MAX_BINDINGS && bindings[pl][a][k].type != BIND_NONE; k++) {
+                if (bindings[pl][a][k].type == BIND_KEY && bindings[pl][a][k].code == SDL_SCANCODE_P) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
 
 static void read_input(void) {
     if (hunting) {
@@ -1362,6 +1412,15 @@ static void present_menu(void) {
     show(screen);
 }
 
+static void present_paused(void) {
+    static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+    read_frame();
+    memcpy(shown, frame, sizeof shown);
+    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
+    SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
+    show(screen);
+}
+
 /* broken at spaces into lines of cols characters; the y below it */
 static int draw_wrapped(int x, int y, int cols, const char* text, uint32_t color) {
     char line[128];
@@ -1583,6 +1642,10 @@ int main(int argc, char** argv) {
                 continue;
             }
 #endif
+            if (!menu_active() && pause_key(&e)) {
+                pause_ask();
+                continue;
+            }
             if (e.type == SDL_EVENT_KEY_DOWN && key_scancode(&e) == SDL_SCANCODE_F2 && !e.key.repeat &&
                 !menu_active() && strstr(game_title(), "Dreamcast") == NULL) {
                 test_mode_open("ENTER", "ESC");
@@ -1612,9 +1675,20 @@ int main(int argc, char** argv) {
             present_test();
             continue;
         }
-        sdl_audio_turn(menu_active());
+        if (pause_req) {
+            pause_req = 0;
+            pause_ask();
+        }
+        if (paused && test_run && ++pause_turns > (getenv("MVC2_PAUSE_TURNS") ? atoi(getenv("MVC2_PAUSE_TURNS")) : 60)) {
+            pause_ask();
+        }
+        sdl_audio_turn(menu_active() || paused);
         if (menu_active()) {
             present_menu();
+            continue;
+        }
+        if (paused) {
+            present_paused();
             continue;
         }
         read_input();

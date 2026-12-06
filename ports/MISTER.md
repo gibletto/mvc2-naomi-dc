@@ -55,7 +55,7 @@ Dreamcast version. If what one needs is missing, it says so on the screen and go
 Set the buttons once in the OSD (System, Define joystick buttons), as for any core. It asks for the game's own
 buttons, in the game's order: LP, HP, A1 (light punch, heavy punch, assist 1), LK, HK, A2 (the kicks and assist 2),
 Coin, Start, Test and Service, then 2nd A1 and 2nd A2, a second button for each assist on an eight-button stick or
-pad (L2 and R2, say). Test opens the arcade's test menu (difficulty, timer, free play).
+pad (L2 and R2, say), and Pause. Test opens the arcade's test menu (difficulty, timer, free play).
 
 A pad not set up yet plays as the cabinet, Y X L over B A R:
 
@@ -69,8 +69,8 @@ A pad not set up yet plays as the cabinet, Y X L over B A R:
 | Select      | coin                |
 | Start       | start               |
 
-Test, Service and the second assists are on no button until they are set. The first pad is player 1's, the second
-player 2's.
+Test, Service, the second assists and Pause are on no button until they are set. The first pad is player 1's, the
+second player 2's.
 
 The maps are kept in `config/inputs` as `MVC2 Buttons_input_*.map`. A map from an older version, by Pinedra's names
 (A B X Y L R Select Start L2 R2 L3 R3, `MVC2 Pinedra_input_*.map`), is copied to the game's buttons at the next start
@@ -86,6 +86,16 @@ Pinedra Collection under Settings, Display (release 20261122 or later; the OSD s
 frame rate follows. For a 15 kHz CRT, the line `PND_240P=1` in `games/mvc2/env.txt` draws the game in 240 lines,
 shown without interlace; without it the game is 480 lines interlaced, as the board drew. The game's own settings (difficulty, timer and the rest) are in its options or the
 arcade's test menu, and kept in `games/mvc2`.
+
+The game's lines at the end of the OSD's page:
+
+- **Pause** stops the game on the frame it shows, with PAUSED on it and the sound off, until **Resume** (the same
+  line) or the Pause button. Either version; not in netplay or while a replay plays.
+- **Game settings** has the arcade's test menu settings: difficulty, damage, timer speed, game speed, continue,
+  join-in, event, sound, demo sound and free play, saved as the test menu saves them. The game reads all but free
+  play only as it starts, so those say "(restart)": once one is changed, **Restart the game now** starts it again
+  with them (or they take effect at the next start). Free play changes at once. Read only during netplay, and the
+  Dreamcast version has its own Options instead.
 
 The game runs at 59.94 frames a second, the TV's refresh set to match. As the arcade, in `games/mvc2/mvc2.cfg`:
 

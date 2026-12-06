@@ -90,10 +90,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_options(-fno-pie)
     add_link_options(-no-pie)
 endif()
-# on x86 at Windows' address, its heap far below the RAM; 64-bit file offsets and inode numbers (a stat on
-# btrfs, or a disc image past 2 GB)
+# on x86 at Windows' address, its heap far below the RAM; on x86 and the MiSTer, 64-bit file offsets and inode
+# numbers (a stat on btrfs or a network share, or a disc image past 2 GB)
 if(LINUX_X86)
     add_link_options(-Wl,-Ttext-segment=0x400000)
+endif()
+if(LINUX_X86 OR MVC2_MISTER)
     add_compile_definitions(_FILE_OFFSET_BITS=64)
 endif()
 # on the PSP no data through $gp (the game's sits at its link's addresses, past $gp's reach), and each division

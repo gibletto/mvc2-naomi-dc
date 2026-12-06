@@ -13,9 +13,6 @@ export PND_AUDIO_CORE=1
 # the ARM at 1000 MHz while the game runs, which the Pinedra driver sets and puts back when it ends: a board that
 # doesn't take it, PND_CPU_MHZ=800 in env.txt
 export PND_CPU_MHZ=1000
-# mipmaps for the stages' textures, which the board drew without: the GPU's frame a fifth shorter (Airship: worst
-# 16.8 to 13.7 ms), far textures a little softer
-export PND_MIPMAPS=1
 # Pinedra Collection's "Enable 240p mode": drawn in 240 lines, which a 15 kHz CRT shows without interlace
 grep -qx 'crt_240p=1' /media/fat/pinedra/settings/all.cfg 2>/dev/null && export PND_240P=1
 if [ -f env.txt ]; then

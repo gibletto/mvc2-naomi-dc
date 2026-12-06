@@ -34,7 +34,8 @@ void rd_gl1_quit(void);
 /* MVC2_GL1 words, also set by a front end: tex16 (16-bit textures as the GPU takes them, not RGBA8), up (drawn
    bottom row first), less (depth tests the other way, the opaque list nearest first), snap=N (the GPU's grid,
    N a pixel), deep=K, shallow=K (the translucent list's cuts), pool (small textures drawn again and again kept),
-   atlas, order, clut */
+   atlas, order, clut, ztile=S (big 3D triangles drawn in parts on a grid of S pixels, 128 without =: Pinedra's depths
+   off by at most S/16 units), ztiles (the opaque lists' only) */
 void rd_gl1_options(const char* words);
 
 typedef struct {
@@ -51,6 +52,8 @@ typedef struct {
     int textures;                   /* the GL textures held for the lists' (not the pool's) */
     size_t texels;                  /* their bytes as sent, mips too */
     size_t arrays;                  /* the cache's and the build's own arrays */
+    uint32_t untextured;            /* untextured model triangles with texture coordinates, so far */
+    uint32_t untextured_add;        /* those translucent additive */
 } RD_GL1_MEMORY;
 
 void rd_gl1_memory(RD_GL1_MEMORY* m);

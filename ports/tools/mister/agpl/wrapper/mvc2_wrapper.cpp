@@ -151,14 +151,14 @@ void joy_open()
 // MRA's <buttons names>. A pad not defined yet takes them from its menu map, by name or by place (gamepad_defaults)
 // the same: Y X L over B A R as LP HP A1 over LK HK A2, Select the coin (the menu map has no L2, R2, L3 or R3).
 // Their maps have their own name, as a map by Pinedra's names gives its bits other buttons.
-char g_buttons[]  = "LP,HP,A1,LK,HK,A2,Coin,Start,Test,Service,2nd A1,2nd A2";
-char g_defaults[] = "Y,X,L,B,A,R,Select,Start,,,,";
+char g_buttons[]  = "LP,HP,A1,LK,HK,A2,Coin,Start,Test,Service,2nd A1,2nd A2,Pause";
+char g_defaults[] = "Y,X,L,B,A,R,Select,Start,,,,,";
 constexpr const char *kMapName = "MVC2 Buttons";
 
-// the game's order but Start before Coin, and the second A1 and A2 as A1 and A2
+// the game's order but Start before Coin, the second A1 and A2 as A1 and A2, and Pause as bit 14
 uint32_t pinedra_to_mvc2(uint32_t m)
 {
-	return (m & 0x33FFu) | (m >> 1 & 0x400) | (m << 1 & 0x800) | (m >> 8 & 0x40) | (m >> 6 & 0x200);
+	return (m & 0x33FFu) | (m >> 1 & 0x400) | (m << 1 & 0x800) | (m >> 8 & 0x40) | (m >> 6 & 0x200) | (m >> 2 & 0x4000);
 }
 
 // A pad's maps by Pinedra's names (MVC2 Pinedra's: its buttons, its advanced map's button masks, and a key map as it
@@ -589,9 +589,156 @@ int net_poll()
 	return MENU_EXTRA_DRAW;
 }
 
+// The port's pause, a line of the OSD's core page: the game stops on the frame it shows (the pad's Pause button does the
+// same). Not in netplay, while a replay plays, or in the test menu: the OSD says so instead.
+char g_pause_label[32] = " Pause";
+const char *g_said;          // a message for after the OSD has closed
+const char *g_said_title;
+
+void pause_label()
+{
+	uint32_t st = g_joy ? g_joy->pause_state : 0;
+	const char *l = st == MVC2_PAUSE_PAUSED ? " Resume" : g_net != NET_NONE || st == MVC2_PAUSE_NET ?
+		" Pause: off in online play" : " Pause";
+	if (strcmp(g_pause_label, l)) snprintf(g_pause_label, sizeof(g_pause_label), "%s", l);
+}
+
+int pause_act(int, int)
+{
+	uint32_t st = g_joy ? g_joy->pause_state : 0;
+	g_said_title = "Pause";
+	if (!g_joy) g_said = "\n\n The game can't be paused";
+	else if (g_net != NET_NONE || st == MVC2_PAUSE_NET) g_said = "\n\n No pause in online play";
+	else if (st == MVC2_PAUSE_SCRIPT) g_said = "\n\n No pause while a replay\n plays";
+	else if (st == MVC2_PAUSE_TEST) g_said = "\n\n No pause in the test menu";
+	else
+	{
+		g_said = nullptr;
+		g_joy->pause_asked++;
+		logf("pause asked (%s)", st == MVC2_PAUSE_PAUSED ? "on again" : "pause");
+	}
+	return MENU_EXTRA_CLOSE;
+}
+
+// The arcade's settings, as its test menu keeps them, on a page of their own: each saved as the test menu's SAVE &
+// EXIT saves it. The game takes them at its start (free play at once), so those say "(restart)", and once one is
+// changed the page offers the restart. Read only in netplay (both sides play the host's), a replay or the test menu.
+struct SetLine { const char *name; int max; const char *const *words; int plus; };
+const char *const kOffOn[] = { "Off", "On" };
+const char *const kOnOff[] = { "On", "Off" };
+const char *const kSpeeds[] = { "Free", "Normal", "Turbo" };
+const char *const kSounds[] = { "Mono", "Stereo" };
+const char *const kDemo[] = { "Full", "Half" };
+const SetLine kSetLines[MVC2_SETS] = {
+	{ "Difficulty (restart)", 7, nullptr, 1 },
+	{ "Damage (restart)", 3, nullptr, 1 },
+	{ "Timer speed (restart)", 3, nullptr, 1 },
+	{ "Game speed (restart)", 2, kSpeeds, 0 },
+	{ "Continue (restart)", 1, kOffOn, 0 },
+	{ "Join-in (restart)", 1, kOnOff, 0 },
+	{ "Event (restart)", 1, kOffOn, 0 },
+	{ "Sound (restart)", 1, kSounds, 0 },
+	{ "Demo sound (restart)", 1, kDemo, 0 },
+	{ "Free play", 1, kOffOn, 0 },
+};
+uint32_t g_set_serial;
+int g_set_pending = -1, g_set_pending_value;
+uint32_t g_set_shown;
+
+int set_value(int which)
+{
+	if (which == g_set_pending && g_joy && (g_joy->set_taken & 0xFFFF) != (g_set_serial & 0xFFFF))
+		return g_set_pending_value;
+	return g_joy ? g_joy->set_value[which] : 0;
+}
+
+void set_ask(int which, int value)
+{
+	if (!g_joy) return;
+	g_set_serial = (g_set_serial + 1) & 0xFFFF;
+	g_set_pending = which, g_set_pending_value = value;
+	g_joy->set_asked = g_set_serial << 16 | (uint32_t)which << 8 | (uint8_t)value;
+	logf("settings: %d asked for as %d", which, value);
+}
+
+int set_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
+{
+	uint32_t st = g_joy ? g_joy->set_state : 0;
+	bool can = (st & MVC2_SETS_SHOWN) && !(st & (MVC2_SETS_NET | MVC2_SETS_SCRIPT | MVC2_SETS_TEST)) &&
+		g_net == NET_NONE;
+	int n = 0;
+	*pick = 0;
+	*raw = 0;
+	if (!(st & MVC2_SETS_SHOWN))
+	{
+		if (st & MVC2_SETS_DC)
+		{
+			strcpy(line[n++], " The Dreamcast version keeps");
+			strcpy(line[n++], " its settings in its own");
+			strcpy(line[n++], " Options menu.");
+		}
+		else strcpy(line[n++], " Not ready yet");
+		return n;
+	}
+	for (int i = 0; i < MVC2_SETS; i++)
+	{
+		const SetLine &l = kSetLines[i];
+		int v = set_value(i);
+		char w[16];
+		if (l.words) snprintf(w, sizeof(w), "%s", v >= 0 && v <= l.max ? l.words[v] : "?");
+		else snprintf(w, sizeof(w), "%d", v + l.plus);
+		put_line(line[n], l.name, w);
+		if (can) *pick |= 1u << n;
+		n++;
+	}
+	if (can) *pick |= 1u << n;
+	strcpy(line[n++], " Default settings");
+	line[n++][0] = 0;
+	if (!can)
+	{
+		strcpy(line[n++], g_net != NET_NONE || (st & MVC2_SETS_NET) ? " Off during online play" :
+			st & MVC2_SETS_SCRIPT ? " Off while a replay plays" : " Off while the test menu is on");
+	}
+	else if (st & MVC2_SETS_WAITING)
+	{
+		*pick |= 1u << n;
+		strcpy(line[n++], " Restart the game now");
+		if (n < max) strcpy(line[n++], " to take the changes");
+	}
+	return n;
+}
+
+int set_act(int row, int key)
+{
+	if (row < MVC2_SETS)
+	{
+		int v = set_value(row), top = kSetLines[row].max + 1;
+		v = key == MENU_KEY_LEFT ? (v + top - 1) % top : (v + 1) % top;
+		set_ask(row, v);
+	}
+	else if (row == MVC2_SETS && key == MENU_KEY_SELECT) set_ask(MVC2_SET_DEFAULTS, 0);
+	else if (key == MENU_KEY_SELECT)
+	{
+		set_ask(MVC2_SET_RESTART, 0);
+		return MENU_EXTRA_CLOSE;
+	}
+	return MENU_EXTRA_DRAW;
+}
+
+// the page drawn again when the game's settings or their state move
+int set_poll()
+{
+	if (!g_joy) return MENU_EXTRA_STAY;
+	uint32_t h = g_joy->set_state * 31 + g_joy->set_taken;
+	for (int i = 0; i < MVC2_SETS; i++) h = h * 31 + (uint8_t)g_joy->set_value[i];
+	if (h == g_set_shown) return MENU_EXTRA_STAY;
+	g_set_shown = h;
+	return MENU_EXTRA_DRAW;
+}
+
 pid_t game_start()
 {
-	if (g_joy) g_joy->unpack_kb_total = 0;
+	if (g_joy) g_joy->unpack_kb_total = 0, g_joy->pause_state = 0, g_joy->set_state = 0;
 	g_unpack_step = -1;
 	int log = open(kRunLog, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	pid_t pid = fork();
@@ -675,6 +822,12 @@ int game_wait(pid_t pid, bool *restart, bool *quit)
 			}
 		}
 		unpack_show();
+		pause_label();
+		if (g_said && menu_present() == 0)
+		{
+			InfoMessage(g_said, 2500, g_said_title);
+			g_said = nullptr;
+		}
 		if (g_net != NET_NONE && g_joy)
 		{
 			static uint32_t was;
@@ -790,11 +943,18 @@ int main(int argc, char *argv[])
 		menu_core_entry = 1;  // the OSD's way out: Pinedra's core has no Exit
 	}
 	net_load();
-	menu_extra.label = " Netplay                   \x16";
-	menu_extra.title = "Netplay";
-	menu_extra.rows = net_rows;
-	menu_extra.act = net_act;
-	menu_extra.poll = net_poll;
+	menu_extra[0].label = g_pause_label;
+	menu_extra[0].act = pause_act;
+	menu_extra[1].label = " Game settings             \x16";
+	menu_extra[1].title = "Game settings";
+	menu_extra[1].rows = set_rows;
+	menu_extra[1].act = set_act;
+	menu_extra[1].poll = set_poll;
+	menu_extra[2].label = " Netplay                   \x16";
+	menu_extra[2].title = "Netplay";
+	menu_extra[2].rows = net_rows;
+	menu_extra[2].act = net_act;
+	menu_extra[2].poll = net_poll;
 	acquire_console();
 	if (!g_gl) user_io_status_set("[9]", 1);
 	input_set_joy_passthrough(1);

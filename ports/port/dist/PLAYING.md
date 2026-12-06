@@ -38,6 +38,7 @@ free play and the rest). Arrows choose, Enter sets, Escape goes back; SAVE & EXI
   or button, Delete puts it back, Escape closes. It also sets the renderer, the picture, the sprites, the HUD
   and full screen.
 - F3: frame times.
+- P or Pause: pause, and again to go on (P only while no control has it). Not in netplay.
 - F9: switch between the arcade and the Dreamcast.
 - F10: scaling (aspect, integer, stretch). F11 or Alt+Enter: full screen.
 - Escape: quit.
@@ -207,8 +208,8 @@ audio_exclusive = on
 
 Two players over a LAN or the internet ([GekkoNet](https://github.com/HeatXD/GekkoNet)), each with their own
 player 1 controls. Both need the same release and the data of the version the host plays. Both start from the
-game's own defaults, with no saves read or written, and the host's unlock and free play. F1, F2 and F9 are off while
-playing; Escape leaves.
+game's own defaults, with no saves read or written, and the host's unlock and free play. F1, F2, F9 and the pause
+are off while playing; Escape leaves.
 A New 3DS or New 2DS XL plays too, from its bottom screen's NETPLAY button (its `3DS.md`).
 
 **From the game:** F1, then **Netplay**:

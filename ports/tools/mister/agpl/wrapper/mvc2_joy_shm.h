@@ -4,7 +4,9 @@
 // 10 Start, 11 Coin, 12 Test, 13 Service. The game's first start unpacking its
 // data is shown on the OSD from unpack_*: a game sees them when the page is
 // that long. The game's netplay puts its state there too (net_*, a line in
-// note), for the wrapper's Netplay page.
+// note), for the wrapper's Netplay page; and the pause and the game's
+// settings are asked for and shown there (pause_*, set_*). Bit 14 is the
+// pad's Pause button.
 #ifndef MVC2_JOY_SHM_H
 #define MVC2_JOY_SHM_H
 
@@ -30,10 +32,29 @@ typedef struct {
 	uint32_t net_state;              // MVC2_NET_*, and 0x100 delay-based, 0x200 another version seen, the delay << 16
 	uint32_t net_ping;               // ms, ~0 unknown
 	char     net_code[24];           // this side's room code, or ""
+	uint32_t pause_asked;            // one more each time Pause is chosen on the OSD
+	uint32_t pause_state;            // the game's MVC2_PAUSE_*
+	uint32_t set_asked;              // a setting asked for: a serial << 16, MVC2_SET_* << 8, the value
+	uint32_t set_taken;              // the serial of the last one the game took
+	uint32_t set_state;              // the game's MVC2_SETS_* bits
+	int8_t   set_value[16];          // each MVC2_SET_* as saved
 } MisterJoyShm;
 
 enum { MVC2_NET_OFF, MVC2_NET_CONNECTING, MVC2_NET_PLAYING, MVC2_NET_OVER };
 #define MVC2_NET_OTHER 0x200         // connecting: another version seen on this network (never which)
 #define MVC2_NET_EXIT 20             // a netplay run's exit: the game started again as it was
+
+// the pause: running, paused, or not now (netplay, a replay, the test menu)
+enum { MVC2_PAUSE_RUNNING, MVC2_PAUSE_PAUSED, MVC2_PAUSE_NET, MVC2_PAUSE_SCRIPT, MVC2_PAUSE_TEST };
+// the arcade's settings, as its test menu keeps them (JOIN 1: off); then two acts, the defaults and a restart
+enum { MVC2_SET_DIFFICULTY, MVC2_SET_DAMAGE, MVC2_SET_TIMER, MVC2_SET_SPEED, MVC2_SET_CONTINUE, MVC2_SET_JOIN,
+	MVC2_SET_EVENT, MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_FREEPLAY, MVC2_SETS, MVC2_SET_DEFAULTS = 14,
+	MVC2_SET_RESTART = 15 };
+#define MVC2_SETS_SHOWN   1          // set_value holds the arcade's settings
+#define MVC2_SETS_NET     2          // not now: netplay (both sides play the host's)
+#define MVC2_SETS_SCRIPT  4          // not now: a replay or a test runs
+#define MVC2_SETS_TEST    8          // not now: the test menu is open
+#define MVC2_SETS_WAITING 16         // saved, taken at the game's next start
+#define MVC2_SETS_DC      32         // the Dreamcast version: its settings are its own
 
 #endif

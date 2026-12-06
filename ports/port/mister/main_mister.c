@@ -57,13 +57,15 @@ uint64_t mister_us(void) {
     return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
 }
 
-/* MVC2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin at n. Read once. */
+/* MVC2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin at n, and pause at n
+   (a test's own: kept MVC2_PAUSE_TURNS turns, 60 unless set). Read once. */
 static struct {
     unsigned at;
     int side;                       /* 0, 1, or -1 for the coin */
     uint32_t bit;
 } *presses;
 static int npresses = -1;
+static int pause_pressed;
 
 static void read_presses(void) {
     static const struct {
@@ -92,6 +94,9 @@ static void read_presses(void) {
             if (strcmp(name, "coin") == 0) {
                 side = -1;
             }
+            if (strcmp(name, "pause") == 0) {
+                side = -2;
+            }
             if (npresses == room) {
                 void* q = realloc(presses, (size_t)(room = room * 2 + 64) * sizeof *presses);
                 if (q == NULL) {
@@ -114,8 +119,11 @@ static uint32_t pressed(int side) {
         read_presses();
     }
     for (i = 0; i < npresses; i++) {
-        if (presses[i].side < 0 && presented == presses[i].at) {
+        if (presses[i].side == -1 && presented == presses[i].at) {
             coin_req = 1;
+        }
+        if (presses[i].side == -2 && presented == presses[i].at && side == 0) {
+            pause_pressed = 1;
         }
         if (presses[i].side == side && presented >= presses[i].at && presented < presses[i].at + 5) {
             bits |= presses[i].bit;
@@ -206,6 +214,100 @@ static int test_frame(void) {
 }
 
 static uint32_t frame[RD_WIDTH * RD_HEIGHT];
+
+/* The port's pause, from the OSD or a pad's Pause button: the frame it stops on stays shown with PAUSED on it, and no
+   game frame runs and no sound is made until it ends. Not in netplay, while a replay or a test plays, or in the test
+   menu. */
+static int paused, pause_grab;
+static uint32_t frozen[RD_WIDTH * RD_HEIGHT];
+
+static unsigned pause_not_now(void) {
+#ifdef MVC2_NETPLAY
+    if (net_on()) {
+        return MISTER_PAUSE_NET;
+    }
+#endif
+    if (hunting || test_run) {
+        return MISTER_PAUSE_SCRIPT;
+    }
+    return test_open ? MISTER_PAUSE_TEST : 0;
+}
+
+/* each turn of the loop: an ask taken (the pause begins once the next frame is shown, which it keeps), the state told */
+static void pause_poll(void) {
+    static const char* const why[] = { "", "", "netplay", "a replay or a test plays", "the test menu is open" };
+    static int turns;
+    unsigned no = pause_not_now();
+    if (pause_pressed && test_run && no == MISTER_PAUSE_SCRIPT) {
+        no = 0;     /* the test's own */
+    }
+    if (paused && test_run && ++turns > (getenv("MVC2_PAUSE_TURNS") ? atoi(getenv("MVC2_PAUSE_TURNS")) : 60)) {
+        pause_pressed = 1;
+        no = 0;
+    }
+    if (mister_pause_asked() || pause_pressed) {
+        pause_pressed = 0;
+        turns = 0;
+        if (no != 0) {
+            host_log("pause: not now: %s", why[no]);
+        } else if (paused) {
+            paused = 0;
+            host_log("pause: on again at frame %u", host_frame());
+        } else {
+            pause_grab = !pause_grab;
+        }
+    }
+    mister_pause_state(no != 0 ? no : paused || pause_grab ? MISTER_PAUSE_PAUSED : MISTER_PAUSE_RUNNING);
+}
+
+/* a paused turn: the pads still read (the quit, the Pause button), the frame shown again */
+static void pause_frame(void) {
+    static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+    HOST_INPUT in;
+    memset(&in, 0, sizeof in);
+    mister_input_read(&in);
+    memcpy(shown, frozen, sizeof shown);
+    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
+    mister_gl_show(shown);
+    pace();
+}
+
+/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, and a
+   restart to take them. Not in netplay, while a replay or a test plays, or in the test menu. */
+static int restart_req;
+
+static void settings_poll(void) {
+    static unsigned turn;
+    int8_t values[TS_COUNT];
+    unsigned state = 0;
+    int which, value, i, asked = mister_setting_asked(&which, &value);
+    if (strstr(game_title(), "Dreamcast") != NULL || host_user_eeprom() == NULL) {
+        mister_settings_state(strstr(game_title(), "Dreamcast") != NULL ? MISTER_SETS_DC : 0, values, 0);
+        return;
+    }
+#ifdef MVC2_NETPLAY
+    state |= net_on() ? MISTER_SETS_NET : 0;
+#endif
+    state |= hunting || test_run ? MISTER_SETS_SCRIPT : 0;
+    state |= test_open ? MISTER_SETS_TEST : 0;
+    if (asked && state != 0) {
+        host_log("settings: not now");
+    } else if (asked && which == MISTER_SET_RESTART) {
+        restart_req = 1;
+    } else if (asked) {
+        host_log("settings: %d set to %d: %s", which, value,
+                 (which == MISTER_SET_DEFAULTS ? test_setting_defaults() : test_setting_set(which, value)) ? "saved"
+                                                                                                             : "refused");
+    }
+    if (!asked && turn++ % 16 != 0) {
+        return;
+    }
+    for (i = 0; i < TS_COUNT; i++) {
+        values[i] = (int8_t)test_setting(i);
+    }
+    state |= MISTER_SETS_SHOWN | (test_settings_waiting() ? MISTER_SETS_WAITING : 0);
+    mister_settings_state(state, values, TS_COUNT);
+}
 
 static void put32(unsigned char* p, uint32_t v) {
     p[0] = v & 0xFF, p[1] = v >> 8 & 0xFF, p[2] = v >> 16 & 0xFF, p[3] = v >> 24;
@@ -480,18 +582,36 @@ static void frame_log(void) {
 
 static RD_GL1_STATS gl_sum;     /* the frames' since the last log */
 
+/* the textures whose load failed (their texels kept, not loaded): how many, and the first few */
+static void failed_loads(char* out, size_t size) {
+    int i, n = 0;
+    size_t k = 0;
+    out[0] = 0;
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        const NL_TEX* t = &nl_tex[i];
+        if (!t->loaded && t->tex.texels != NULL && n++ < 3 && k < size) {
+            k += (size_t)snprintf(out + k, size - k, "%s%d %dx%d type %04X", n == 1 ? "; loads failed: slot " : ", ", i,
+                                  t->tex.width, t->tex.height, (unsigned)t->type & 0xFFFF);
+        }
+    }
+    if (n > 3 && k < size) {
+        snprintf(out + k, size - k, ", %d in all", n);
+    }
+}
+
 /* what holds the memory: malloc's (its main arena), the ROM cache, the textures, rd_gl1's */
 static void memory_line(void) {
     struct mallinfo m = mallinfo();
-    char gl[96];
+    char gl[160], failed[160];
     RD_GL1_MEMORY g;
     mister_gl_memory(&g);
-    snprintf(gl, sizeof gl, ", GL %d textures %.1f MB, arrays %.1f MB", g.textures, g.texels / 1048576.0,
-             g.arrays / 1048576.0);
+    snprintf(gl, sizeof gl, ", GL %d textures %.1f MB, arrays %.1f MB; untextured model triangles with UVs %u (%u additive)",
+             g.textures, g.texels / 1048576.0, g.arrays / 1048576.0, (unsigned)g.untextured, (unsigned)g.untextured_add);
+    failed_loads(failed, sizeof failed);
     host_log("memory: %u MB (%u anonymous); malloc arena %.1f in use %.1f free %.1f mapped %.1f MB; ROM cache %.1f MB, "
-             "textures %.1f MB%s", rss_kb(0) / 1024, rss_kb(1) / 1024, m.arena / 1048576.0, m.uordblks / 1048576.0,
+             "textures %.1f MB%s%s", rss_kb(0) / 1024, rss_kb(1) / 1024, m.arena / 1048576.0, m.uordblks / 1048576.0,
              m.fordblks / 1048576.0, m.hblkhd / 1048576.0, naomi_rom_held() / 1048576.0, nl_tex_held() / 1048576.0,
-             gl);
+             gl, failed);
 }
 
 /* a frame over 50 ms, as it happens: its parts, its page faults, its GL uploads, and with MVC2_LOAD_TIMES its
@@ -721,6 +841,12 @@ void host_present(void) {
     }
 #endif
     state_log();
+    if (pause_grab) {
+        rd_end_frame(frozen, RD_WIDTH);
+        pause_grab = 0;
+        paused = 1;
+        host_log("pause: at frame %u", host_frame());
+    }
     mister_prof_phase = 1;
     if (mister_gl_piped()) {
         present_piped(start);
@@ -989,6 +1115,29 @@ int main(int argc, char** argv) {
         uint64_t start, presenting, sounded, cpu, cpu_presenting;
         uint32_t waited;
         long major, minor, major_end, minor_end;
+        pause_poll();
+        settings_poll();
+        if (restart_req) {
+            restart_req = paused = pause_grab = 0;
+            host_log("settings: the game started again");
+            mister_audio_idle();
+            mister_save_flush();
+            host_restart();
+            if (!start_game()) {
+                return pick_why() != PICK_QUIT ? 10 + pick_why() : 1;
+            }
+            test_settings_started();
+            rd_begin_frame();
+        }
+        if (paused) {
+            pause_frame();
+            if (mister_input_quit() || stop_req) {
+                break;
+            }
+            frame_start = 0;
+            gap.at = 0;
+            continue;
+        }
         if (test_open) {
             if (test_frame()) {
                 mister_audio_idle();
@@ -997,6 +1146,7 @@ int main(int argc, char** argv) {
                 if (!start_game()) {
                     return pick_why() != PICK_QUIT ? 10 + pick_why() : 1;
                 }
+                test_settings_started();
                 rd_begin_frame();
             }
             if (mister_input_quit() || stop_req) {
