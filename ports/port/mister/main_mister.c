@@ -233,7 +233,8 @@ static unsigned pause_not_now(void) {
     return test_open ? MISTER_PAUSE_TEST : 0;
 }
 
-/* each turn of the loop: an ask taken (the pause begins once the next frame is shown, which it keeps), the state told */
+/* each turn of the loop: an ask taken (the pause begins at the next frame, keeping the picture already shown), the
+   state told */
 static void pause_poll(void) {
     static const char* const why[] = { "", "", "netplay", "a replay or a test plays", "the test menu is open" };
     static int turns;
@@ -272,29 +273,42 @@ static void pause_frame(void) {
     pace();
 }
 
-/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, and a
-   restart to take them. Not in netplay, while a replay or a test plays, or in the test menu. */
-static int restart_req;
+/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=
+   from mvc2.cfg, and a restart to take them. The settings and the restart are off in netplay, while a replay or a
+   test plays, or in the test menu; crop can change any time, since it only changes how the game is shown. */
+static int restart_req, restart_fresh;
+
+/* crop= as mvc2.cfg has it now */
+static int crop_saved(void) {
+    const char* v = config_get("crop");
+    int crop = v != NULL ? atoi(v) : 0;
+    return crop < 0 ? 0 : crop > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : crop;
+}
 
 static void settings_poll(void) {
     static unsigned turn;
-    int8_t values[TS_COUNT];
+    int8_t values[16] = { 0 };
     unsigned state = 0;
     int which, value, i, asked = mister_setting_asked(&which, &value);
-    if (strstr(game_title(), "Dreamcast") != NULL || host_user_eeprom() == NULL) {
-        mister_settings_state(strstr(game_title(), "Dreamcast") != NULL ? MISTER_SETS_DC : 0, values, 0);
-        return;
-    }
+    int dc = strstr(game_title(), "Dreamcast") != NULL, arcade = !dc && host_user_eeprom() != NULL;
+    int crop = mister_gl_crop();
 #ifdef MVC2_NETPLAY
     state |= net_on() ? MISTER_SETS_NET : 0;
 #endif
     state |= hunting || test_run ? MISTER_SETS_SCRIPT : 0;
     state |= test_open ? MISTER_SETS_TEST : 0;
-    if (asked && state != 0) {
+    if (asked && which == MISTER_SET_CROP && crop >= 0) {
+        char text[8];
+        snprintf(text, sizeof text, "%d", value < 0 ? 0 : value > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : value);
+        config_set("crop", text);
+        host_log("settings: crop set to %s, taken at the next start", text);
+    } else if (asked && state != 0) {
         host_log("settings: not now");
     } else if (asked && which == MISTER_SET_RESTART) {
+        /* a new crop needs the screen set up again, so the program starts again; otherwise only the game does */
         restart_req = 1;
-    } else if (asked) {
+        restart_fresh = dc || (crop >= 0 && crop_saved() != crop);
+    } else if (asked && arcade) {
         host_log("settings: %d set to %d: %s", which, value,
                  (which == MISTER_SET_DEFAULTS ? test_setting_defaults() : test_setting_set(which, value)) ? "saved"
                                                                                                              : "refused");
@@ -302,11 +316,16 @@ static void settings_poll(void) {
     if (!asked && turn++ % 16 != 0) {
         return;
     }
-    for (i = 0; i < TS_COUNT; i++) {
-        values[i] = (int8_t)test_setting(i);
+    if (arcade) {
+        for (i = 0; i < TS_COUNT; i++) {
+            values[i] = (int8_t)test_setting(i);
+        }
+        state |= MISTER_SETS_SHOWN | (test_settings_waiting() ? MISTER_SETS_WAITING : 0);
     }
-    state |= MISTER_SETS_SHOWN | (test_settings_waiting() ? MISTER_SETS_WAITING : 0);
-    mister_settings_state(state, values, TS_COUNT);
+    state |= dc ? MISTER_SETS_DC : 0;
+    values[MISTER_SET_CROP] = (int8_t)(crop >= 0 ? crop_saved() : -1);
+    state |= crop >= 0 && crop_saved() != crop ? MISTER_SETS_WAITING : 0;
+    mister_settings_state(state, values, (int)sizeof values);
 }
 
 static void put32(unsigned char* p, uint32_t v) {
@@ -841,6 +860,17 @@ void host_present(void) {
     }
 #endif
     state_log();
+    if (pause_grab && !mister_gl_piped()) {
+        /* the pause starts on the frame the player sees now: read back from the core, which gives the frame shown
+           before the one just handed to it. That new frame is never shown, so the picture doesn't step on */
+        mister_gl_draw();
+        rd_gl1_read(frozen);
+        rd_begin_frame();
+        pause_grab = 0;
+        paused = 1;
+        host_log("pause: at frame %u", host_frame());
+        return;
+    }
     if (pause_grab) {
         rd_end_frame(frozen, RD_WIDTH);
         pause_grab = 0;
@@ -1117,6 +1147,10 @@ int main(int argc, char** argv) {
         long major, minor, major_end, minor_end;
         pause_poll();
         settings_poll();
+        if (restart_req && restart_fresh) {
+            host_log("settings: the program starts again");
+            break;
+        }
         if (restart_req) {
             restart_req = paused = pause_grab = 0;
             host_log("settings: the game started again");
@@ -1269,6 +1303,9 @@ int main(int argc, char** argv) {
     mister_gl_exit();
     if (stat_every != 0) {
         host_stub_report();
+    }
+    if (restart_req && restart_fresh) {
+        return MISTER_RESTART_EXIT;
     }
 #ifdef MVC2_NETPLAY
     if (net_play()) {

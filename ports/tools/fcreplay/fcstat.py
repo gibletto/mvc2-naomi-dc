@@ -9,6 +9,10 @@ or the clock differ, and prints what.
                              a replay to watch (FCR_NM: the executable's nm, FCR_BUILD: its build with arc.o)
       [--trace=FILE [--log=RUNLOG]]  no run: the (first) fight compared with a trace made elsewhere (a netplay
                              pair's side, a MiSTer's), the run's log giving its executable's slide
+      [--rollback=N]         with --trace, a rollback side's: frames shown from a guess may differ, if they come back
+                             in step; runs of over N such frames are listed, and fail if they last to the fight's end
+      [--undrawn]            the players' disp_* fields left out: only drawing writes them, so a run whose
+                             replays skip drawing (MVC2_NET_STRESS) has others there
 """
 import glob, json, os, re, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -294,22 +298,27 @@ def globals_copy(raw):
 
 
 def select(team1, team2, keeps=()):
-    """Two coins, both players in, each side's team poked in at the select, and on to the entrances
-    (tools/hunt's menu.select)."""
+    """Two coins, both players in, each side's team kept in through the select, and on to the entrances
+    (tools/hunt's menu.select). The teams and keeps (the stage, the colours) are kept from a frame the script reaches
+    without waiting on a player, so that both sides of a netplay pair write them at the same frames: a wait on the
+    other player's pick is reached at another frame on a side that rolls back."""
     s = ["wait SystemWork+0x14 4 64", "frames 60", "coin", "frames 20", "coin", "frames 20",
          "hold 4 start -", "frames 30", "hold 4 - start", "frames 20"]
-    flags = [0, 0]
     for n in range(3):
         for side, team in ((0, team1), (1, team2)):
             w = (n * 2 + side) * PLW
-            s += ["wait sel_w+0x%x 1 %d" % (0x34 + side, n + 1), "frames 10",
-                  "poke pl_work+0x%x 1 %d" % (w + 0x52C, team[n]), "poke pl_work+0x%x 1 %d" % (w + 1, team[n])]
+            s += ["keep pl_work+0x%x 1 %d" % (w + 0x52C, team[n]), "keep pl_work+0x%x 1 %d" % (w + 1, team[n])]
+    s += list(keeps)
+    flags = [0, 0]
+    for n in range(3):
+        for side, team in ((0, team1), (1, team2)):
+            s += ["wait sel_w+0x%x 1 %d" % (0x34 + side, n + 1), "frames 10"]
             k = ["lp", "-"] if side == 0 else ["-", "lp"]
             flags[side] |= 1 << n
             s += ["until sel_w+0x%x 1 0x%x %s %s" % (2 + side, flags[side], k[0], k[1])]
             flags[side] |= 16 << n
             s += ["until sel_w+0x%x 1 0x%x %s %s" % (2 + side, flags[side], k[0], k[1])]
-    s += list(keeps) + ["until vs_sys_work+0 1 2 lp lp", "unkeep"]
+    s += ["until vs_sys_work+0 1 2 lp lp", "unkeep"]
     return s
 
 
@@ -412,13 +421,14 @@ def same(f, a, b):
     return False
 
 
-def compare(fight, port, ns, ps, session=False, slide=0, window=None):
+def compare(fight, port, ns, ps, session=False, slide=0, window=None, undrawn=False):
     """The first game frame where the fight differs: [(what, port, flycast)], or None. Pointers are compared
     as the port's (translate), moved by the slide of the run's executable."""
     checks = [("vs_sys_work", "", f) for f in VS_FIELDS if not f[2].startswith("unk_")]
     checks += [("SystemWork", "", f) for f in SYS_FIELDS if f[2] in ("game_timer", "play_timer", "game_speed")]
     for p in range(6):
-        checks += [("pl_work", p, f) for f in PL_FIELDS if f[2] not in IGNORE and f[2] != "tlocal"]
+        checks += [("pl_work", p, f) for f in PL_FIELDS if f[2] not in IGNORE and f[2] != "tlocal"
+                   and not (undrawn and f[2].startswith("disp_"))]
     if session:
         checks += [("sel_w", "", f) for f in SEL_FIELDS if not f[2].startswith("unk_")]
     settle = 0 if session else RNG_SETTLE
@@ -465,19 +475,22 @@ def compare(fight, port, ns, ps, session=False, slide=0, window=None):
             if d:
                 return g, d
         return None
-    # rollback: a frame shown from a guess at the other side's input may differ until the guess is put right
-    run, first, bad, most = 0, None, 0, 0
+    # rollback: a frame shown from a guess at the other side's input may differ until the guess is put right. A run
+    # of such frames longer than the window is only wrong if it lasts to the fight's end; the rest are listed
+    run, first, bad, most, long_runs = 0, None, 0, 0, []
     for g, a in pairs:
         d = check(g, a)
         if d:
             bad += 1
             run, first = run + 1, first if run else (g, d)
             most = max(most, run)
-            if run > window:
-                return first[0], first[1], bad, most
         else:
+            if run > window:
+                long_runs.append((first[0], run, first[1]))
             run = 0
-    return None, None, bad, most
+    if run > window:
+        return first[0], first[1], bad, most, long_runs
+    return None, None, bad, most, long_runs
 
 
 def main():
@@ -506,11 +519,20 @@ def main():
         fight = fights[0]
         port = port_frames(opts["trace"])
         window = int(opts["rollback"]) if "rollback" in opts else None
-        res = compare(fight, port, ns, ps, session, run_slide(opts.get("log", "")), window)
+        res = compare(fight, port, ns, ps, session, run_slide(opts.get("log", "")), window, "undrawn" in opts)
         if window is not None:
+            if res[0] is not None and all(d[0] == "sw_work.now" for d in res[1]) and len(port) - res[0] < 4 * window:
+                # a guess at the other side's input run into the fight's end: the script's quit cut off the frames
+                # that would have put it right
+                res = (None, None, res[2], res[3], res[4] + [(res[0], len(port) - res[0] + 1, res[1])])
+            back = "back in step after %s" % ", ".join("%d from game frame %d" % (r[1], r[0]) for r in res[4][:8])
             print("fight %d: %d of %d game frames shown from a guess (most %d in a row); %s" % (
-                fight.n, res[2], len(port), res[3], "no lasting difference" if res[0] is None else
-                "lasting from game frame %d" % res[0]))
+                fight.n, res[2], len(port), res[3],
+                "port stopped early, %d of its %d game frames" % (len(port), len(fight.frames) - 1)
+                if len(port) < len(fight.frames) - 1 else "lasting from game frame %d" % res[0] if res[0] is not None
+                else back if res[4] else "no lasting difference"))
+            for r in res[4][:3]:
+                print("\n".join("  (from %d) %s: port %s flycast %s" % ((r[0],) + d) for d in r[2][:4]))
             if res[0] is not None:
                 print("\n".join("  %s: port %s flycast %s" % d for d in res[1][:30]))
             return
@@ -527,7 +549,7 @@ def main():
         rc = run_port(script(fight, lag, ns, ps, session), fo, exe)
         trace = os.path.join(fo, "trace.bin")
         port = port_frames(trace) if os.path.exists(trace) else []
-        res = compare(fight, port, ns, ps, session, run_slide(os.path.join(fo, "run.log")))
+        res = compare(fight, port, ns, ps, session, run_slide(os.path.join(fo, "run.log")), undrawn="undrawn" in opts)
         first = fight.frames[0][1]["head"]
         entry = {"fight": fight.n, "vblank": fight.start, "dojo_frame": first[0], "game_frames": len(fight.frames),
                  "port_frames": len(port), "exit": rc}

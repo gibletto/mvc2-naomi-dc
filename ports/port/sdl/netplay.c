@@ -26,13 +26,6 @@ static int quit_asked;      /* the window closed while connecting */
 static uint32_t page[RD_WIDTH * RD_HEIGHT];
 static int redraw;
 
-/* the hunt script's writes, by frame, written again when a frame is run again */
-static struct {
-    unsigned frame;
-    int n, most;
-    HUNT_POKE* p;
-} pokes[128];
-
 static double now(void) {
     return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency();
 }
@@ -123,41 +116,7 @@ static void front_tell(const char* text) {
     net_said(text, back_to_game);
 }
 
-/* the hunt script's writes before the frame (on any of its turns: a session may wait on one), to be written again
-   each time it is run */
-static void keep(unsigned f) {
-    int k = (int)(f % 128), n;
-    if (pokes[k].frame != f) {
-        pokes[k].frame = f;
-        pokes[k].n = 0;
-    }
-    n = pokes[k].n + hunt_npokes;
-    if (n > pokes[k].most) {
-        HUNT_POKE* more = realloc(pokes[k].p, (size_t)n * sizeof *more);
-        if (more == NULL) {
-            host_log("netplay: no memory for the script's writes");
-            return;
-        }
-        pokes[k].p = more;
-        pokes[k].most = n;
-    }
-    if (hunt_npokes > 0) {
-        memcpy(pokes[k].p + pokes[k].n, hunt_pokes, (size_t)hunt_npokes * sizeof *hunt_pokes);
-    }
-    pokes[k].n = n;
-    hunt_npokes = 0;
-}
-
-static void again(unsigned f) {
-    int k;
-    if (pokes[f % 128].frame == f) {
-        for (k = 0; k < pokes[f % 128].n; k++) {
-            hunt_poke(&pokes[f % 128].p[k]);
-        }
-    }
-}
-
-static NET_FRONT front = { now, wait_ms, waiting, title, front_tell, keep, again, 1, 0, 0, net_set_rate };
+static NET_FRONT front = { now, wait_ms, waiting, title, front_tell, hunt_keep, hunt_again, 1, 0, 0, net_set_rate };
 
 int net_connect(SDL_Window* window, int back) {
     win = window;

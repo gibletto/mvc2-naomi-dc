@@ -18,20 +18,22 @@
  *   MVC2_NET_SOCK_THREAD=1               the socket's sends and reads on a thread of their own: Linux (on CPU
  *                                        MVC2_NET_SOCK_CPU), and a New 3DS by default (core 2, or
  *                                        MVC2_NET_SOCK_CORE; 0: on the game's thread)
- *   MVC2_NET_LIMITED=1                   or mvc2.cfg's net_saving = limited: only confirmed frames saved, the rest
- *                                        run again from the last at each prediction window's end (for hosts whose
- *                                        saves cost more than a frame); either side asking for it sets both
+ *   MVC2_NET_LIMITED=0                   or mvc2.cfg's net_saving = full: save every frame. By default only frames
+ *                                        with both inputs known are saved, and rollback replays from the last one
+ *                                        (on some hosts a save costs more than replaying a frame). If either side
+ *                                        wants limited saving, both use it
  *
  * Both sides start from the game's defaults, with no saves read or written, and the host's unlock, free play and clock.
  * Each side plays with its own player 1 controls, the host as player 1; in a test run, with its player's half of the
  * press list.
  *
  * What the other side can send: the handshake's few fixed fields (each checked: a wrong one refuses), each frame's
- * inputs (masked to a player's buttons and a coin), and checksums. The handshake agrees keys (X25519, the room
- * code's key mixed in), and every packet after it is encrypted and authenticated (XChaCha20-Poly1305). Nothing it sends is loaded as the game's state or
- * handed to the game's own code to read, and packets from anyone but the other player are dropped before GekkoNet
- * reads them. The game's C runs natively with its RAM at a fixed address, so a peer able to steer the game's own
- * pointers could write the host's memory: that is why only inputs reach it.
+ * inputs (masked to a player's buttons, their service button, and a coin), and checksums. The handshake agrees keys
+ * (X25519, the room code's key mixed in), and every packet after it is encrypted and authenticated
+ * (XChaCha20-Poly1305). Nothing it sends is loaded as the game's state or handed to the game's own code to read,
+ * and packets from anyone but the other player are dropped before GekkoNet reads them. The game's C runs natively
+ * with its RAM at a fixed address, so a peer able to steer the game's own pointers could write the host's memory:
+ * that is why only inputs reach it.
  */
 
 #include <stdint.h>
@@ -75,8 +77,9 @@
 #define CLOCK_HI 2147483647LL   /* 2038-01-19, the last second a 32-bit time_t holds */
 #define START_MOST 60000        /* ms: a session not started by then is over (the other side may unpack first), */
 #define SILENT_MOST 10000       /* and one that shows no frame for this long */
+/* the service button too: Flycast sends it, and replays only match with it. Only test mode acts on it */
 #define PLAYER_BITS (JVS_START | JVS_UP | JVS_DOWN | JVS_LEFT | JVS_RIGHT | JVS_B1 | JVS_B2 | JVS_B3 | JVS_B4 | \
-                     JVS_B5 | JVS_B6)
+                     JVS_B5 | JVS_B6 | JVS_SERVICE)
 
 enum { OFF, HOST, JOIN, STRESS };
 enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH };
@@ -183,6 +186,10 @@ static int ping_delay(void) {
    other side. */
 static int welcomed, ready, go;
 static char refused[256];
+/* a refusal we can't verify (from an older release or another build): anyone could fake it, so it only counts if
+   no real welcome arrives within 3 s */
+static char refused_maybe[256];
+static double refused_maybe_at;
 static unsigned char key[16];       /* the host's, for its cookies */
 static unsigned char nonce[8];      /* the joining side's, which the welcome echoes */
 static unsigned char token[TOKEN_SIZE];
@@ -624,12 +631,19 @@ static void welcome(const char* to, const unsigned char* h, const TERMS* t, uint
     send_to(to, p, WELCOME_SIZE);
 }
 
+static void refuse_maybe(const char* why) {
+    if (refused_maybe[0] == 0) {
+        snprintf(refused_maybe, sizeof refused_maybe, "%s", why);
+        refused_maybe_at = now_ms();
+    }
+}
+
 /* the host's settings, each checked, and none past this side's own */
 static void got_welcome(const unsigned char* p, int n) {
     int64_t clock;
     uint32_t rate;
     if (n != WELCOME_SIZE || p[5] != PROTO || get64(p + 6) != build) {
-        snprintf(refused, sizeof refused, "%s", DIFFERENT);
+        refuse_maybe(DIFFERENT);
         return;
     }
     if (memcmp(p + 38, nonce, 8) != 0 || !keys_make(&keys, p + 55, own_public, join_key) ||
@@ -772,7 +786,7 @@ static void handle(const GekkoNetResult* r) {
         return;
     }
     if (role == JOIN && finding && p[4] == M_HERE) {
-        if (n == FIND_SIZE && p[5] == PROTO && get64(p + 6) == build) {
+        if (n == FIND_SIZE && p[5] == PROTO && get64(p + 6) == build && nearby(from)) {
             snprintf(peer, sizeof peer, "%s", from);
             finding = 0;
             host_log("netplay: a game found on this network at %s", from);
@@ -813,7 +827,7 @@ static void handle(const GekkoNetResult* r) {
     if (p[4] == M_REFUSE && !go && n == REFUSE_SIZE && memcmp(p + 6, nonce, 8) == 0) {
         snprintf(refused, sizeof refused, "%s", reasons[p[5] >= 1 && p[5] <= R_MOST ? p[5] : 0]);
     } else if (p[4] == M_REFUSE && !welcomed && n != REFUSE_SIZE) {
-        snprintf(refused, sizeof refused, "%s", DIFFERENT);     /* an older release's: words, not a code */
+        refuse_maybe(DIFFERENT);    /* an older release's: words, not a code */
     } else if (p[4] == M_WELCOME && !welcomed && refused[0] == 0) {
         got_welcome(p, n);
     } else if (p[4] == M_GO && ready && !go && n == GO_SIZE && memcmp(p + 5, token, TOKEN_SIZE) == 0 &&
@@ -1082,7 +1096,9 @@ int net_start(const NET_FRONT* f) {
     window = lockstep ? 0 : window;
     lockstep = window == 0;
     shared.window = (uint8_t)window, shared.delay = (uint8_t)delay, shared.rate = own_rate();
-    want_limited = config_get("net_saving") != NULL && strcmp(config_get("net_saving"), "limited") == 0;
+    /* limited saving unless mvc2.cfg says full: one save a frame keeps full speed at 8 frames of lag on the MiSTer,
+       where a save per guessed frame doesn't */
+    want_limited = config_get("net_saving") == NULL || strcmp(config_get("net_saving"), "full") != 0;
     if ((e = getenv("MVC2_NET_LIMITED")) != NULL) {
         want_limited = atoi(e) != 0;
     }
@@ -1100,7 +1116,9 @@ int net_start(const NET_FRONT* f) {
     if ((e = getenv("MVC2_NET_SUM_PARTS")) != NULL) {
         sum_parts = number(e, 1, 4096, 256);
     }
-    build = MVC2_GAME_ID;
+    /* both sides must save the same state */
+    build = MVC2_GAME_ID ^ (uint64_t)state_mode_id() * 0x9E3779B97F4A7C15ull;
+    host_log("netplay: build %016llX", (unsigned long long)build);
     if (!net_udp_random(key, sizeof key) || !net_udp_random(nonce, sizeof nonce) ||
         !net_udp_random((unsigned char*)&time_base, sizeof time_base) ||
         !net_udp_random((unsigned char*)&room_key, sizeof room_key) || !net_udp_random(own_secret, 32)) {
@@ -1189,6 +1207,9 @@ int net_start(const NET_FRONT* f) {
             sock->free_data(r[i]->addr.data);
             sock->free_data(r[i]->data);
             sock->free_data(r[i]);
+        }
+        if (refused[0] == 0 && refused_maybe[0] != 0 && !welcomed && t - refused_maybe_at > 3000) {
+            snprintf(refused, sizeof refused, "%s", refused_maybe);
         }
         if (refused[0] != 0) {
             snprintf(title, sizeof title, "Netplay: %s", refused);
@@ -1296,6 +1317,12 @@ static int start_session(void) {
     GekkoNetAddress a;
     /* delay-based play runs no frame again: nothing saved, the state only hashed for the checks */
     state_sums_only = role != STRESS && lockstep;
+    if (state_resim_nodraw() && getenv("MVC2_STATE_MIN") != NULL && strcmp(getenv("MVC2_STATE_MIN"), "all") == 0 &&
+        role != STRESS) {
+        /* the whole state's checksum includes what drawing writes, so replays have to draw */
+        host_log("netplay: MVC2_RESIM_NODRAW needs the small state, not MVC2_STATE_MIN=all");
+        return 0;
+    }
     if (!state_init()) {
         host_log("netplay: the game's state can't be kept");
         return 0;
@@ -1436,6 +1463,18 @@ static int check_data(void) {
     return 1;
 }
 
+/* whether the next frame this update runs is run again too. The last one before a frame shown runs SysTrans after
+   all (port/game/draw_wrap.c): the drawing carries things from frame to frame (the matrices, where each fighter was
+   last drawn), and the frame shown starts from them */
+static int again_follows(GekkoGameEvent** ev, int from, int n) {
+    for (; from < n; from++) {
+        if (ev[from]->type == GekkoAdvanceEvent) {
+            return ev[from]->data.adv.rolling_back || ev[from]->data.adv.running_ahead;
+        }
+    }
+    return 0;
+}
+
 int net_frame(HOST_INPUT* in, int test_run) {
     unsigned char mine[INPUT_SIZE], other[INPUT_SIZE];
     GekkoGameEvent** ev;
@@ -1504,8 +1543,9 @@ int net_frame(HOST_INPUT* in, int test_run) {
                 front->again(f);
             }
             board_resim = again;
+            board_resim_draws = again && !again_follows(ev, i + 1, n);
             naomi_run_frame();
-            board_resim = 0;
+            board_resim = board_resim_draws = 0;
             if (lockstep && role != STRESS) {
                 double t1 = now_ms();
                 rolling_sum = state_sum_rolling(f, (unsigned)sum_parts);
@@ -1561,7 +1601,15 @@ int net_frame(HOST_INPUT* in, int test_run) {
         } else if (e->type == GekkoLoadEvent && lockstep && role != STRESS) {
             over = 1;       /* delay-based play keeps no state to load */
         } else if (e->type == GekkoLoadEvent) {
-            state_load((const STATE*)e->data.load.state);
+            if (!state_load((const STATE*)e->data.load.state)) {
+                /* the undo log ran out of room (a 3DS, through a load screen): the guess can't be put right */
+                if (!over) {
+                    snprintf(over_text, sizeof over_text, "This side couldn't go back to fix a frame, so the match "
+                             "was stopped.");
+                    over = 1;
+                }
+                break;
+            }
             st.loads++;
             timed(&st.load_ms, &st.load_most, t0);
         }
@@ -1858,7 +1906,7 @@ void net_close(void) {
     role = OFF;
     cfg_off = 1;        /* mvc2.cfg's net_host or net_join started this run's first session at most */
     port = own_port = 0;
-    peer[0] = stun_to[0] = code_text[0] = punch_to[0] = refused[0] = over_text[0] = 0;
+    peer[0] = stun_to[0] = code_text[0] = punch_to[0] = refused[0] = refused_maybe[0] = over_text[0] = 0;
     finding = relayed = limited = lockstep = 0;
     ping_ms = -1;
     stun_tries = 0;

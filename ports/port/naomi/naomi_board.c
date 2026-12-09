@@ -26,6 +26,17 @@
 #include "naomi_state.h"
 #include "rd.h"
 #include "snd.h"
+#ifdef MVC2_GAMEZ
+#include "../sys/gamez.h"
+#define GZ_IN(zone) gamez_in(zone)
+#define GZ_OUT() gamez_out()
+#else
+#define GZ_IN(zone)
+#define GZ_OUT()
+#endif
+#ifdef MVC2_MTRACE
+#include "mem_trace.h"
+#endif
 
 typedef int (*INTR_FUNC)(void);
 
@@ -204,8 +215,21 @@ static void* wait_jb[5];
 static char* wait_low;
 static char* stack_top;
 static int state_on, state_jump;
-int board_resim;
+int board_resim, board_resim_draws;
 unsigned board_runs;
+
+/* 0 on a frame run again that isn't drawn: rollback's replays when they skip drawing (state_resim_nodraw), but for
+   the last before a frame shown. draw_wrap.c and sprite_host.c ask */
+int board_drawn(void) {
+    static int skip = -1;
+    if (!board_resim || board_resim_draws) {
+        return 1;
+    }
+    if (skip < 0) {
+        skip = state_resim_nodraw();
+    }
+    return !skip;
+}
 
 static void game_entry(void* arg) {
     (void)arg;
@@ -313,6 +337,12 @@ static void float_mode(void) {
 void naomi_run_frame(void) {
     int discard = rd_discard;
     PROF_START(t0);
+#ifdef MVC2_MTRACE
+    mtrace_frame();
+#endif
+#ifdef MVC2_GAMEZ
+    gamez_frame(1);
+#endif
     float_mode();
     frames++;
     board_runs++;
@@ -324,12 +354,16 @@ void naomi_run_frame(void) {
         state_settle();
     }
     if (frame_fn != NULL) {
+        GZ_IN(GZH_FRAME_FN);
         frame_fn();
+        GZ_OUT();
     }
     PROF_STOP(PZ_GAME_SETUP, t0);
     if (intr[1] != NULL) {
         PROF_START(t1);
+        GZ_IN(GZH_VBLANK);
         intr[1]();                  /* vertical blank in */
+        GZ_OUT();
         PROF_STOP(PZ_GAME_IRQ, t1);
     }
     if (frames == 1) {
@@ -342,6 +376,9 @@ void naomi_run_frame(void) {
     if (board_resim) {
         rd_discard = discard;
     }
+#ifdef MVC2_GAMEZ
+    gamez_frame(0);
+#endif
 }
 
 __attribute__((section(".text.nlhot"))) unsigned host_frame(void) {
@@ -375,15 +412,48 @@ static __attribute__((noinline)) char* stack_low(void) {
 /* Some of the game's routines read a local they never set. Those known are zero in the host's copy of the routine
    (port/data/unset_locals.tsv); for the rest the stack below the wait is cleared as the game goes on, so that what
    they read is the same each time a frame is run, and after a load, unless a call earlier in the frame left its
-   own there. MVC2_STATE_FILL=n fills it with n instead, to find such reads. */
+   own there. The first time all of it is cleared down to the floor, then only as deep as frames go, with room to
+   spare (the deepest seen, MVC2_GAMEZ builds' "stack:" lines, is 29 KB below the wait, at the game's start).
+   MVC2_STATE_FILL=n fills it with n instead, to find such reads. */
+#define CLEAR_BELOW (48 << 10)
 static int stack_fill = -1;
 
 static __attribute__((noinline)) void wait_deep(void) {
+    static int cleared;
+    char* floor = stack_top - WAIT_FLOOR;
+    char* low;
     coro_switch(host_coro);
+    low = wait_low - floor > CLEAR_BELOW ? wait_low - CLEAR_BELOW : floor;    /* a load can move the wait point */
     if (stack_fill < 0) {
         stack_fill = getenv("MVC2_STATE_FILL") != NULL ? atoi(getenv("MVC2_STATE_FILL")) & 0xFF : 0;
     }
-    memset(stack_top - WAIT_FLOOR, stack_fill, (size_t)(wait_low - (stack_top - WAIT_FLOOR)));
+#ifdef MVC2_GAMEZ
+    if (cleared) {
+        /* each frame after the first clear: how deep it went below the wait, the deepest logged; and any frame past
+           the clear */
+        static size_t deepest;
+        static unsigned past;
+        const char* q = floor;
+        while (q < wait_low && *q == (char)stack_fill) {
+            q++;
+        }
+        if ((size_t)(wait_low - q) > deepest) {
+            deepest = (size_t)(wait_low - q);
+            host_log("stack: frame %u went %lu bytes below the wait, the deepest yet", frames, (unsigned long)deepest);
+        }
+        if (q < low && past++ < 8) {
+            host_log("stack: frame %u wrote %lu bytes below the wait, past the clear", frames,
+                     (unsigned long)(wait_low - q));
+        }
+    }
+#endif
+    if (!cleared) {
+        cleared = 1;
+        low = floor;
+    }
+    GZ_IN(GZH_STACK_CLEAR);
+    memset(low, stack_fill, (size_t)(wait_low - low));
+    GZ_OUT();
     if (state_jump) {
         state_jump = 0;
         __builtin_longjmp(wait_jb, 1);
@@ -392,12 +462,14 @@ static __attribute__((noinline)) void wait_deep(void) {
 
 void nlWaitVSync(void) {
     x87_check();
+    GZ_IN(GZH_FRAME_END);
     nl_tex_frame();
     if (board_resim) {
         rd_begin_frame();
     } else {
         host_present();
     }
+    GZ_OUT();
     if (!state_on) {
         coro_switch(host_coro);
         return;

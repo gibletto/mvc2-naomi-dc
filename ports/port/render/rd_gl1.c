@@ -160,6 +160,8 @@ static uint32_t frame_no;
 static RD_FRAME* fr;                /* the frame drawn, its palette (rd_gl1_pal) and its fog */
 static const RD_FOG* frame_fog = &rd_fog;
 static int out_w = RD_WIDTH, out_h = RD_HEIGHT;
+static int crop;                    /* lines cut off the top and bottom */
+#define VIEW_H ((float)(RD_HEIGHT - 2 * crop))
 static int band_cut;                /* triangles cut at a band: 0 not, 1 guard, 2 drvband */
 static uint32_t band_n;             /* the triangles cut */
 static float guard_m = 64.0f, tbias, steep;  /* guard's pixels past the screen; tbias's depth units */
@@ -232,6 +234,10 @@ static void option(const char* words, const char* name, float* value) {
 void rd_gl1_size(int width, int height) {
     out_w = width > 0 ? width : RD_WIDTH;
     out_h = height > 0 ? height : RD_HEIGHT;
+}
+
+void rd_gl1_crop(int lines) {
+    crop = lines < 0 ? 0 : lines > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : lines;
 }
 
 void rd_gl1_options(const char* words) {
@@ -1283,7 +1289,7 @@ static void scan(void) {
         }
     }
     layout_depth(lo, hi);
-    ztile_sx = (float)out_w / RD_WIDTH, ztile_sy = (float)out_h / RD_HEIGHT;
+    ztile_sx = (float)out_w / RD_WIDTH, ztile_sy = (float)out_h / VIEW_H;
     fog_ramp(flo, fhi);
     fog_states();
 }
@@ -1352,12 +1358,19 @@ static int above(uint32_t b, uint32_t c) {
     return b - (c + 1) <= 0x7F800000u - (c + 1);
 }
 
+/* all of it in the cropped lines */
+static int cropped(const RD_TRI* t) {
+    float lo = (float)crop - 1.0f, hi = (float)(RD_HEIGHT - crop) + 1.0f;
+    return (t->v[0].y < lo && t->v[1].y < lo && t->v[2].y < lo) || (t->v[0].y > hi && t->v[1].y > hi && t->v[2].y > hi);
+}
+
 static int unseen(const RD_TRI* t) {
     uint32_t x0 = zbits(t->v[0].x), x1 = zbits(t->v[1].x), x2 = zbits(t->v[2].x);
     uint32_t y0 = zbits(t->v[0].y), y1 = zbits(t->v[1].y), y2 = zbits(t->v[2].y);
     return (below_m1(x0) & below_m1(x1) & below_m1(x2)) | (below_m1(y0) & below_m1(y1) & below_m1(y2)) |
            (above(x0, 0x44204000u) & above(x1, 0x44204000u) & above(x2, 0x44204000u)) |
-           (above(y0, 0x43F08000u) & above(y1, 0x43F08000u) & above(y2, 0x43F08000u));
+           (above(y0, 0x43F08000u) & above(y1, 0x43F08000u) & above(y2, 0x43F08000u)) |
+           (crop != 0 && cropped(t));
 }
 
 /* rd.c's area test kept it, the same sum (its stays: at least the cull value across, facing the drawn way) and no
@@ -1526,14 +1539,13 @@ static void draw_batches(int upto);
 
 static float ord_lift = 1.0f;       /* a sloped triangle's 1/w for the driver times this: a key past its own */
 
-/* window corners from the game's 640 x 480 to the window's size: the driver doesn't scale them, the viewport scales
-   the other lists (a CRT's visible area opens a smaller window) */
+/* window coords are used as is by the driver, so scale and crop them here like the projection does for the rest */
 static void win_scale(GV* g) {
     int k;
-    if (out_w != RD_WIDTH || out_h != RD_HEIGHT) {
+    if (out_w != RD_WIDTH || out_h != RD_HEIGHT || crop != 0) {
         for (k = 0; k < 3; k++) {
             g[k].x *= (float)out_w / RD_WIDTH;
-            g[k].y *= (float)out_h / RD_HEIGHT;
+            g[k].y = (g[k].y - (float)crop) * (float)out_h / VIEW_H;
         }
     }
 }
@@ -1589,10 +1601,10 @@ static float band[4];               /* x and y's least and most, in the game's p
 
 static void band_set(void) {
     if (band_cut == 2) {
-        float kx = (float)RD_WIDTH / (float)out_w, ky = (float)RD_HEIGHT / (float)out_h;
+        float kx = (float)RD_WIDTH / (float)out_w, ky = VIEW_H / (float)out_h;
+        float y0 = upward ? (float)crop : (float)(RD_HEIGHT - crop);
         band[0] = -8000.0f * kx, band[1] = 8000.0f * kx;
-        band[2] = upward ? -8000.0f * ky : (float)RD_HEIGHT - 8000.0f * ky;
-        band[3] = upward ? 8000.0f * ky : (float)RD_HEIGHT + 8000.0f * ky;
+        band[2] = y0 - 8000.0f * ky, band[3] = y0 + 8000.0f * ky;
     } else {
         band[0] = band[2] = -guard_m, band[1] = (float)RD_WIDTH + guard_m, band[3] = (float)RD_HEIGHT + guard_m;
     }
@@ -1890,8 +1902,8 @@ static void put_tri(int list, const RD_TRI* t, int check) {
     if (ztile > 0.0f && !flat && !(ztile_solid && list == RD_TRANS)) {
         float x0 = fmaxf(fminf(t->v[0].x, fminf(t->v[1].x, t->v[2].x)), 0.0f);
         float x1 = fminf(fmaxf(t->v[0].x, fmaxf(t->v[1].x, t->v[2].x)), (float)RD_WIDTH);
-        float y0 = fmaxf(fminf(t->v[0].y, fminf(t->v[1].y, t->v[2].y)), 0.0f);
-        float y1 = fminf(fmaxf(t->v[0].y, fmaxf(t->v[1].y, t->v[2].y)), (float)RD_HEIGHT);
+        float y0 = fmaxf(fminf(t->v[0].y, fminf(t->v[1].y, t->v[2].y)), (float)crop);
+        float y1 = fminf(fmaxf(t->v[0].y, fmaxf(t->v[1].y, t->v[2].y)), (float)(RD_HEIGHT - crop));
         if ((x1 - x0) * ztile_sx + (y1 - y0) * ztile_sy > 2.0f * ztile) {
             int win = ord_frame && list == RD_TRANS, n = nix;
             float keep[4], sx = ztile / ztile_sx, sy = ztile / ztile_sy;
@@ -1901,8 +1913,13 @@ static void put_tri(int list, const RD_TRI* t, int check) {
                 }
             }
             memcpy(keep, band, sizeof keep);
-            /* one grid: near planes' parts start alike */
-            tile_tri(tri, win, b, floorf(x0 / sx) * sx, floorf(y0 / sy) * sy, x1, y1, sx, sy);
+            /* same grid for every layer, in window pixels for window triangles */
+            x0 = floorf(x0 / sx) * sx, y0 = floorf(y0 / sy) * sy;
+            if (win) {
+                x0 *= ztile_sx, x1 *= ztile_sx, sx = ztile;
+                y0 = (y0 - (float)crop) * ztile_sy, y1 = (y1 - (float)crop) * ztile_sy, sy = ztile;
+            }
+            tile_tri(tri, win, b, x0, y0, x1, y1, sx, sy);
             memcpy(band, keep, sizeof keep);
             ztile_n++, ztile_parts += (uint32_t)(nix - n) / 3;
             last_tri = NULL;
@@ -2974,10 +2991,10 @@ static void projection(void) {
     float m[16];
     memset(m, 0, sizeof m);
     m[0] = 2.0f / RD_WIDTH;
-    m[5] = upward ? 2.0f / RD_HEIGHT : -2.0f / RD_HEIGHT;
+    m[5] = upward ? 2.0f / VIEW_H : -2.0f / VIEW_H;
     m[10] = 1.0f;
     m[12] = -1.0f;
-    m[13] = upward ? -1.0f : 1.0f;
+    m[13] = upward ? -1.0f - 2.0f * crop / VIEW_H : 1.0f + 2.0f * crop / VIEW_H;
     m[15] = 1.0f;
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(m);
@@ -3336,15 +3353,20 @@ static void read_scaled(uint32_t* argb) {
 }
 
 void rd_gl1_read(uint32_t* argb) {
-    int y, x;
-    if (out_w < RD_WIDTH || out_h < RD_HEIGHT) {
+    int y, x, rows = RD_HEIGHT;
+    uint32_t* at = argb;
+    if (crop != 0 && out_w == RD_WIDTH && out_h == RD_HEIGHT - 2 * crop) {
+        /* cropped: the lines we have, black above and below */
+        memset(argb, 0, RD_WIDTH * RD_HEIGHT * sizeof *argb);
+        rows = out_h, at = argb + crop * RD_WIDTH;
+    } else if (out_w < RD_WIDTH || out_h < RD_HEIGHT) {
         memset(argb, 0, RD_WIDTH * RD_HEIGHT * sizeof *argb);
         return;
     }
     if (fbo != 0) {
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     }
-    if (out_w != RD_WIDTH || out_h != RD_HEIGHT) {
+    if (rows == RD_HEIGHT && (out_w != RD_WIDTH || out_h != RD_HEIGHT)) {
         read_scaled(argb);
         if (fbo != 0) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -3352,21 +3374,21 @@ void rd_gl1_read(uint32_t* argb) {
         return;
     }
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(0, 0, RD_WIDTH, RD_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, argb);
+    glReadPixels(0, 0, RD_WIDTH, rows, GL_RGBA, GL_UNSIGNED_BYTE, at);
     if (fbo != 0) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
-    for (y = 0; y < RD_HEIGHT / 2 && !upward; y++) {
-        uint32_t* a = &argb[y * RD_WIDTH];
-        uint32_t* b = &argb[(RD_HEIGHT - 1 - y) * RD_WIDTH];
+    for (y = 0; y < rows / 2 && !upward; y++) {
+        uint32_t* a = &at[y * RD_WIDTH];
+        uint32_t* b = &at[(rows - 1 - y) * RD_WIDTH];
         for (x = 0; x < RD_WIDTH; x++) {
             uint32_t t = a[x];
             a[x] = b[x];
             b[x] = t;
         }
     }
-    for (x = 0; x < RD_WIDTH * RD_HEIGHT; x++) {
-        argb[x] = argb_to_rgba(argb[x]);    /* the same swap back */
+    for (x = 0; x < RD_WIDTH * rows; x++) {
+        at[x] = argb_to_rgba(at[x]);        /* the same swap back */
     }
 }
 

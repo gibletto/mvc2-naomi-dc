@@ -93,8 +93,8 @@ class Symbols:
         """Each module's routines in the port, from its own object and where gcc -r put it in arc.o."""
         objs = {}
         for path in open(os.path.join(self.build, "gen", "arc", "objects.rsp")).read().split():
-            if path.startswith("/src/") and not os.path.exists(path):     # a build made in docker, the tree at /src
-                path = os.path.join(os.path.dirname(os.path.abspath(self.build)), path[5:])
+            if path.startswith("/") and not os.path.exists(path):     # a build made in docker, the tree at /src or /port
+                path = os.path.join(os.path.dirname(os.path.abspath(self.build)), path.split("/", 2)[2])
             objs[os.path.basename(path).split(".")[0]] = path
         arc = [(a, n) for a, t, n in nm(self.arc_o) if t == "t"]
         count = {}

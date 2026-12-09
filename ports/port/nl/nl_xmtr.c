@@ -493,13 +493,13 @@ void nl_matrices(const void** p, size_t* n) {
     *n = nlMatrixStack[1].base != NULL ? (size_t)(nlMatrixStack[1].max + 1) * sizeof(NLMTX) : 0;
 }
 
-void nl_state(STATE_ADD add) {
+/* the matrices, the projection and the clip: the drawing sets them too (SysTrans's routines) */
+static void nl_view_state(STATE_ADD add) {
     ADD(nlMatrixStack);
     ADD(matrix_mode);
     ADD(xm);
     ADD(view_stack);
     ADD(proj_stack);
-    ADD(nl_random_next);
     ADD(nl_fade_r);
     ADD(nl_fade_g);
     ADD(nl_fade_b);
@@ -542,5 +542,18 @@ void nl_state(STATE_ADD add) {
     ADD(nl_cnv_proj_pers0);
     ADD(nl_sideclip_vector);
     ADD(nl_objput_param);
+}
+
+void nl_state(STATE_ADD add) {
+    nl_view_state(add);
+    ADD(nl_random_next);
+    nl_palette_state(add);
+}
+
+/* the small state's (MVC2_STATE_MIN): the same, but what the drawing sets through drawn (kept, not checksummed), as
+   frames run again aren't drawn */
+void nl_state_min(STATE_ADD add, STATE_ADD drawn) {
+    nl_view_state(drawn);
+    ADD(nl_random_next);
     nl_palette_state(add);
 }

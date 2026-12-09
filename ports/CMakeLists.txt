@@ -135,6 +135,21 @@ if(MVC2_CHECK)
     list(APPEND GAME_OPTIONS -fsanitize=float-cast-overflow,shift-exponent,bounds,integer-divide-by-zero
          -fsanitize-recover=all)
 endif()
+# every read and write the game makes, traced for finding rollback's smallest state (port/sys/mem_trace.c): a slow
+# build for tests. The thread sanitizer's calls, which come for every access, globals too; library copies go through
+# the link's wraps
+option(MVC2_MTRACE "the memory trace for rollback's smallest state" OFF)
+set(MTRACE_PORT)
+set(MTRACE_LINK)
+if(MVC2_MTRACE)
+    set(MTRACE_PARAMS -fsanitize=thread --param=tsan-instrument-func-entry-exit=0 -fno-builtin-memcpy
+        -fno-builtin-memmove -fno-builtin-memset -fno-builtin-memcmp -fno-builtin-strcpy -fno-builtin-strlen)
+    list(APPEND GAME_OPTIONS ${MTRACE_PARAMS})
+    set(MTRACE_PORT ${MTRACE_PARAMS} -DMVC2_MTRACE)
+    foreach(f memcpy memmove memset memcmp strcpy strncpy strcat strcmp strncmp strlen sprintf vsprintf)
+        list(APPEND MTRACE_LINK -Wl,--wrap=${f})
+    endforeach()
+endif()
 # a gap after each of the game's tables and a check at each read, logged to tables.log (port/naomi/host_tables.c)
 option(MVC2_CHECK_TABLES "the game's C with a gap after each table, to find reads past one" OFF)
 if(MVC2_CHECK_TABLES)
@@ -191,10 +206,11 @@ if(MVC2_OSC)
 endif()
 set_source_files_properties(${PORT}/game/shl23_00_host.c ${PORT}/game/at02_scene_host.c ${PORT}/game/pl_char_host.c
                             ${PORT}/game/set05_05_host.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/src)
-if(PSP)
-    list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/sprite\.c$" "${PORT}/game/sprite_host.c")
-    set_source_files_properties(${PORT}/game/sprite_host.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/src)
-endif()
+# sprite.c through port/game/sprite_host.c: no sprite unpacking on a replayed frame not drawn; disp.c through
+# port/game/disp_host.c: the fight's matrices made on it all the same
+list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/sprite\.c$" "${PORT}/game/sprite_host.c")
+list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/disp\.c$" "${PORT}/game/disp_host.c")
+set_source_files_properties(${PORT}/game/sprite_host.c ${PORT}/game/disp_host.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/src)
 # the host runs the game's main() as a coroutine
 set_source_files_properties(${GAME}/src/main.c PROPERTIES COMPILE_DEFINITIONS main=naomi_main)
 
@@ -250,12 +266,26 @@ option(MVC2_PROF_FUNCS "3DS: with MVC2_PROF, sample the game's functions" OFF)
 option(MVC2_PROF_GAMEZ "3DS: with MVC2_PROF, time the game's frame by its routines" OFF)
 set(PROGRAM_WRAPS)
 set(PROGRAM_WRAP_SOURCES)
+option(MVC2_GAMEZ "not the 3DS: time the game's frame by its routines, frames run again apart (port/sys/gamez_host.c)" OFF)
+# MVC2_GAMEZ: the game programs' calls between modules to these through port/sys/gamez_wrap.c (its list, GAMEZ in
+# port/sys/gamez.h)
+set(GAMEZ_HOST_WRAPS)
+set(GAMEZ_HOST_SOURCES)
+if(MVC2_GAMEZ AND NOT NINTENDO_3DS)
+    foreach(fn System_Main load_main sound_vsync key_repeat vms_check col_send GameMainMove all_work_move pl_work_move
+               scr_move stage_frame pl_hit_work_set bg_move fog_set hit_ck0 vs_sys_move flash_move disp_prio_clr
+               pl_work_disp game_disp sprite_disp sprite_tex_set lz_unpack Work_move work_list_disp)
+        list(APPEND GAMEZ_HOST_WRAPS -Wl,--wrap=${fn})
+    endforeach()
+    set(GAMEZ_HOST_SOURCES ${PORT}/sys/gamez_wrap.c)
+    add_compile_definitions(MVC2_GAMEZ)
+endif()
 if(NINTENDO_3DS AND MVC2_PROF)
     add_compile_definitions(MVC2_PROF)
     if(MVC2_PROF_GAMEZ)
         add_compile_definitions(MVC2_PROF_GAMEZ)
         # the calls between the game's modules to these go through port/ctr/ctr_gamez_wrap.c, inside each program
-        foreach(fn System_Main SysTrans SysTrans2 load_main sound_vsync key_repeat vms_check col_send GameMainMove
+        foreach(fn System_Main load_main sound_vsync key_repeat vms_check col_send GameMainMove
                    all_work_move pl_work_move scr_move stage_frame pl_hit_work_set bg_move fog_set hit_ck0 vs_sys_move
                    flash_move disp_prio_clr pl_work_disp game_disp sprite_disp sprite_tex_set lz_unpack
                    Work_move work_list_disp)
@@ -407,7 +437,8 @@ add_library(mvc2_port OBJECT ${NAOMI_SOURCES} ${HOST_SOURCES})
 target_include_directories(mvc2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
 # the library routines take the game's own types from its headers
 set_source_files_properties(${PORT}/naomi/nl_am.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
-target_compile_options(mvc2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
+target_compile_options(mvc2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT}
+                       ${MTRACE_PORT})
 if(PSP)
     target_compile_definitions(mvc2_port PRIVATE RD_ABGR)     # the GE's 8888 texels
 elseif(MVC2_SDL3 AND NOT NINTENDO_3DS)
@@ -422,10 +453,18 @@ elseif(NOT NINTENDO_3DS)
     set(SDL_LIBS SDL2::SDL2main SDL2::SDL2)
     target_link_libraries(mvc2_port PRIVATE SDL2::SDL2)
 endif()
-# the coroutines and the division by zero, which keep their state when the rest starts again
-add_library(mvc2_sys OBJECT ${SYS_SOURCES} ${PORT}/naomi/naomi_state.c ${PORT}/naomi/state_undo.c ${PORT}/sys/state_watch.c)
+# the coroutines and the division by zero, which keep their state when the rest starts again; and the game's state
+# for rollback, which outlasts a restart too
+add_library(mvc2_sys OBJECT ${SYS_SOURCES} ${PORT}/naomi/naomi_state.c ${PORT}/naomi/state_min.c ${PORT}/naomi/state_undo.c
+            ${PORT}/sys/state_watch.c)
 target_include_directories(mvc2_sys PRIVATE ${PORT}/include ${PORT}/sys)
 target_compile_options(mvc2_sys PRIVATE -O2 -std=gnu17 -Wall ${HOST_FLOAT})
+if(MVC2_MTRACE)
+    target_sources(mvc2_sys PRIVATE ${PORT}/sys/mem_trace.c)
+endif()
+if(MVC2_GAMEZ AND NOT NINTENDO_3DS)
+    target_sources(mvc2_sys PRIVATE ${PORT}/sys/gamez_host.c)
+endif()
 # the names that bracket a relocatable's .data and .bss, linked first and last in it (port/sys/restart.c)
 add_library(mvc2_span_begin OBJECT ${PORT}/game/span_begin.c)
 add_library(mvc2_span_end OBJECT ${PORT}/game/span_end.c)
@@ -535,7 +574,7 @@ function(mvc2_program NAME)
         add_library(${NAME}_local OBJECT ${P_LOCAL})
         target_include_directories(${NAME}_local PRIVATE ${PORT}/include ${GAME}/include)
         target_compile_options(${NAME}_local PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall
-                               ${HOST_ABI} ${HOST_FLOAT})
+                               ${HOST_ABI} ${HOST_FLOAT} ${MTRACE_PORT})
         list(APPEND P_HOST ${NAME}_local)
         set(LOCAL_OBJECTS "$<JOIN:$<TARGET_OBJECTS:${NAME}_local>,\n>\n")
     endif()
@@ -552,7 +591,10 @@ function(mvc2_program NAME)
                 ${GAME}/symbols.txt ${GAME}/symbols_dc.txt ${GAME}/mvc2.sub ${GAME}/mvc2dc.sub
                 ${POINTERS}/pointers.tsv ${POINTERS}/pointers_dc.tsv
         COMMENT "Finding what the ${P_PROGRAM} program uses that nothing defines")
-    add_library(${NAME}_gen OBJECT ${OUT}/host_data.c ${OUT}/host_stubs.c ${PORT}/game/program.c ${PROGRAM_WRAP_SOURCES})
+    # the main loop's calls to the drawing go through port/game/draw_wrap.c, which skips them on replayed frames
+    set(P_WRAPS ${PROGRAM_WRAPS} -Wl,--wrap=SysTrans,--wrap=SysTrans2,--wrap=SysTransSet ${GAMEZ_HOST_WRAPS})
+    add_library(${NAME}_gen OBJECT ${OUT}/host_data.c ${OUT}/host_stubs.c ${PORT}/game/program.c ${PROGRAM_WRAP_SOURCES}
+                ${PORT}/game/draw_wrap.c ${GAMEZ_HOST_SOURCES})
     target_include_directories(${NAME}_gen PRIVATE ${PORT}/include)
     target_compile_options(${NAME}_gen PRIVATE -w)
     target_compile_definitions(${NAME}_gen PRIVATE PROGRAM=${NAME}_program)
@@ -562,7 +604,7 @@ function(mvc2_program NAME)
     file(GENERATE OUTPUT ${OUT}/objects.rsp
          CONTENT "$<TARGET_OBJECTS:mvc2_span_begin>\n$<JOIN:$<TARGET_OBJECTS:${NAME}_game>,\n>\n$<JOIN:$<TARGET_OBJECTS:${NAME}_gen>,\n>\n${LOCAL_OBJECTS}$<TARGET_OBJECTS:mvc2_span_end>\n")
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${NAME}.o
-        COMMAND ${CMAKE_C_COMPILER} -r -nostdlib -Wl,-d ${RELOC_FLAGS} ${PROGRAM_WRAPS} @${OUT}/objects.rsp -o ${OUT}/all.o
+        COMMAND ${CMAKE_C_COMPILER} -r -nostdlib -Wl,-d ${RELOC_FLAGS} ${P_WRAPS} @${OUT}/objects.rsp -o ${OUT}/all.o
         COMMAND ${CMAKE_OBJCOPY} --redefine-syms=${OUT}/host_rename.txt -G ${SYM_PREFIX}${NAME}_program
                 ${OUT}/all.o ${CMAKE_BINARY_DIR}/${NAME}.o
         DEPENDS ${NAME}_game ${NAME}_gen $<TARGET_OBJECTS:${NAME}_game> $<TARGET_OBJECTS:${NAME}_gen>
@@ -598,7 +640,8 @@ list(APPEND DC_SOURCES ${DC_ONLY_SOURCES})
 add_library(mvc2_dc OBJECT ${PORT}/dc/dc_board.c ${PORT}/dc/dc_gd.c ${PORT}/dc/dc_shinobi.c ${PORT}/dc/dc_adx.c
             ${PORT}/dc/dc_vmu.c)
 target_include_directories(mvc2_dc PRIVATE ${PORT}/include ${GAME}/include ${PORT}/snd)
-target_compile_options(mvc2_dc PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
+target_compile_options(mvc2_dc PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT}
+                       ${MTRACE_PORT})
 mvc2_program(dc PROGRAM dc SOURCES ${DC_SOURCES} DEFINITIONS TARGET_DC BUILD_DATE=20000529
              HOST mvc2_port mvc2_lib mvc2_dc)
 target_sources(mvc2_dc PRIVATE ${PORT}/dc/dc_image.c)
@@ -684,6 +727,7 @@ function(mvc2_executable TARGET)
     if(MVC2_PGO_LINK)
         target_link_options(${TARGET} PRIVATE ${MVC2_PGO_LINK})
     endif()
+    target_link_options(${TARGET} PRIVATE ${MTRACE_LINK})
     target_include_directories(${TARGET} PRIVATE ${PORT}/include ${PORT}/render ${PORT}/snd)
     target_compile_definitions(${TARGET} PRIVATE ${DEFS})
     if(MVC2_OSC)

@@ -3,6 +3,18 @@
  * frames use, and the game's stack where it waits. Saved and loaded whole, for rollback; with checks:
  *
  *   MVC2_STATE_RAM=all|LO-HI,...   main RAM kept (SH-4 addresses; default all)
+ *   MVC2_STATE_MIN=file|all        save only the variables a memory trace found to be state, from this file (unset:
+ *                                  the built-in list, state_min.c), plus the stack; main RAM and the program's data
+ *                                  go through the undo log. all: save the whole state
+ *   MVC2_STATE_MIN_CHECK=1         keep each frame's ranges from its first save, and log any that differs when the
+ *                                  same frame is saved again (state the trace missed)
+ *   MVC2_STATE_MIN_PARTS=file      each range's hash every 500th frame (or each from MVC2_STATE_MIN_PARTS_AT), to
+ *                                  compare hosts
+ *   MVC2_STATE_REGIONS=1           the regions kept, logged at the start
+ *   MVC2_RESIM_NODRAW=0|1          frames run again after a load skip SysTrans and SysTrans2 (port/game/draw_wrap.c),
+ *                                  but for the last before a frame shown; by default with the small state, not with
+ *                                  the whole. What only the drawing writes (the fighters' disp_* fields) may then lag
+ *                                  for a frame or two after a rollback; the fight itself doesn't
  *   MVC2_STATE_TEST=N              each frame, the last 1..N frames (in turn) loaded and run again, and compared
  *   MVC2_STATE_TEST_AHEAD=n        and before each load, n frames run on past the last save and thrown away, as
  *                                  limited saving and predicted frames do
@@ -24,6 +36,7 @@
  *                                  regions') from frame MVC2_STATE_SUMS_AT on, to compare two hosts
  */
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +64,7 @@ typedef struct {
     size_t n;
     const char* name;
     int live;               /* kept by the undo log, not copied */
+    int nosum;              /* the small state's: kept, left out of its checksum (drawing writes there too) */
 } REGION;
 
 struct STATE {
@@ -78,6 +92,25 @@ static uint64_t mark_ticks, back_ticks;
 static uint64_t now_ticks(void);
 static double ticks_ms(uint64_t t);
 
+/* one range of the small state */
+typedef struct {
+    char* p;
+    size_t n;
+    int sum;                /* checksummed (0 for "nosum": drawing writes there too) */
+    uint32_t seed;          /* checksum seed: the variable's id plus the offset */
+    size_t off;             /* where its bytes are among the ranges' in a state */
+} MIN_RANGE;
+static MIN_RANGE* min_r;
+static int nmin;
+/* the ranges in address order, those that touch or overlap joined: a state's copies, a run at a time */
+typedef struct {
+    char* p;
+    size_t n;
+} MIN_RUN;
+static MIN_RUN* min_run;
+static int nrun;
+static int min_ram;         /* the list has main RAM ranges; if not, the undo log keeps all of main RAM */
+
 static size_t kept(int i) {
     return region[i].live ? 0 : region[i].n;
 }
@@ -90,8 +123,17 @@ static void add(void* p, size_t n, const char* name) {
     region[nregions].n = n;
     region[nregions].name = name;
     region[nregions].live = 0;
+    region[nregions].nosum = 0;
     nregions++;
     fixed_bytes += n;
+}
+
+static void add_nosum(void* p, size_t n, const char* name) {
+    int was = nregions;
+    add(p, n, name);
+    if (nregions > was) {
+        region[was].nosum = 1;
+    }
 }
 
 /* a region kept by the undo log where live (MVC2_STATE_UNDO), less the ends of pages it shares, which are copied */
@@ -154,6 +196,332 @@ static void undo_start(void) {
     }
 }
 
+/* look up a variable by id (the list is sorted by id) */
+static const STATE_SYM* sym_find(const STATE_SYM* list, unsigned n, uint32_t id) {
+    unsigned lo = 0, hi = n;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (list[mid].id < id) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo < n && list[lo].id == id ? &list[lo] : NULL;
+}
+
+/* The list of what the small state keeps (made by port/tools/mtrace.py names). One range a line:
+     sym ID OFF LEN     LEN bytes at OFF in variable ID (ID from state_syms.py, the same on every build; OFF in hex)
+     ram OFF LEN        LEN bytes at OFF in main RAM
+     nosum ...          kept, but left out of the checksum
+     skip sym ID        never kept (scratch buffers like textures)
+   Every bss variable the list doesn't mention is kept anyway, without a checksum. That way a variable added or
+   renamed in the decomp after the list was made is still saved. A line for a variable this build doesn't have is
+   ignored. A range is cut at the next variable (padding differs by host), and any bytes past a variable's last line
+   are kept too. A bad line, or a range outside its variable or main RAM, rejects the whole list */
+enum { STATE_MIN_MOST = 4 << 20 };  /* cap on the ranges' total (all the game's data is less) */
+
+/* The list's text: the built-in one (state_min.c) if MVC2_STATE_MIN is unset, a file's if it names one, NULL for
+   MVC2_STATE_MIN=all (save the whole state). Sets *bad if the file can't be read. The caller frees it */
+static char* min_lines(int* bad) {
+    const char* path = getenv("MVC2_STATE_MIN");
+    char* text = NULL;
+    FILE* f;
+    long n = -1;
+    *bad = 0;
+    if (path == NULL) {
+        size_t k = strlen(state_min_text) + 1;
+        text = malloc(k);
+        *bad = text == NULL;
+        return text != NULL ? memcpy(text, state_min_text, k) : NULL;
+    }
+    if (strcmp(path, "all") == 0) {
+        return NULL;
+    }
+    f = fopen(path, "rb");
+    if (f != NULL && fseek(f, 0, SEEK_END) == 0) {
+        n = ftell(f);
+    }
+    if (n >= 0 && n < (1L << 20) && fseek(f, 0, SEEK_SET) == 0 && (text = malloc((size_t)n + 1)) != NULL) {
+        text[fread(text, 1, (size_t)n, f)] = 0;
+    }
+    if (f != NULL) {
+        fclose(f);
+    }
+    if (text == NULL) {
+        host_log("state: can't read %s", path);
+        *bad = 1;
+    }
+    return text;
+}
+
+/* adds a range; 0 if the state would get too big */
+static int min_add(char* p, size_t n, int sum, uint32_t seed) {
+    static int most;
+    if (n > STATE_MIN_MOST - fixed_bytes) {
+        return 0;                               /* bigger than any real state: a bad list */
+    }
+    if (min_r == NULL) {
+        most = 0;
+    }
+    if (nmin == most) {
+        MIN_RANGE* more;
+        int k = most ? most * 2 : 1024;
+        more = realloc(min_r, (size_t)k * sizeof *min_r);
+        if (more == NULL) {
+            return 0;
+        }
+        min_r = more;
+        most = k;
+    }
+    min_r[nmin].p = p;
+    min_r[nmin].n = n;
+    min_r[nmin].sum = sum;
+    min_r[nmin].seed = seed;
+    fixed_bytes += n;
+    nmin++;
+    return 1;
+}
+
+static int by_place(const void* a, const void* b) {
+    uintptr_t x = (uintptr_t)(*(const MIN_RANGE* const*)a)->p, y = (uintptr_t)(*(const MIN_RANGE* const*)b)->p;
+    return x < y ? -1 : x > y;
+}
+
+/* the runs the copies go by, and each range's place in them (the checksum still takes the ranges in the list's
+   order, the same on every host); 0 without the memory */
+static int min_runs(void) {
+    MIN_RANGE** order = malloc((size_t)nmin * sizeof *order);
+    size_t at = 0, total = 0;
+    int i;
+    free(min_run);
+    min_run = malloc((size_t)nmin * sizeof *min_run);
+    nrun = 0;
+    if (order == NULL || min_run == NULL) {
+        free(order);
+        return 0;
+    }
+    for (i = 0; i < nmin; i++) {
+        order[i] = &min_r[i];
+        total += min_r[i].n;
+    }
+    qsort(order, (size_t)nmin, sizeof *order, by_place);
+    for (i = 0; i < nmin; i++) {
+        MIN_RANGE* r = order[i];
+        MIN_RUN* u = nrun > 0 ? &min_run[nrun - 1] : NULL;
+        if (u != NULL && (uintptr_t)r->p <= (uintptr_t)u->p + u->n) {
+            size_t end = (size_t)(r->p - u->p) + r->n;
+            r->off = at - u->n + (size_t)(r->p - u->p);
+            if (end > u->n) {
+                at += end - u->n;
+                u->n = end;
+            }
+        } else {
+            min_run[nrun].p = r->p;
+            min_run[nrun].n = r->n;
+            r->off = at;
+            at += r->n;
+            nrun++;
+        }
+    }
+    free(order);
+    fixed_bytes -= total - at;
+    return 1;
+}
+
+static int min_read(const HOST_PROGRAM* p) {
+    unsigned nsyms, i;
+    const STATE_SYM* syms = state_syms(p, &nsyms);
+    const char* path = getenv("MVC2_STATE_MIN") != NULL ? getenv("MVC2_STATE_MIN") : "the build's list";
+    char line[160];
+    int bad = 0, lines = 0, gone = 0;
+    char* text = min_lines(&bad);
+    const char* next = text;
+    uint32_t* upto = syms != NULL && nsyms > 0 ? calloc(nsyms, sizeof *upto) : NULL;   /* where each variable's lines end */
+    unsigned char* named = upto != NULL ? calloc(nsyms, 1) : NULL;
+    free(min_r);            /* drop what an earlier session read */
+    min_r = NULL;
+    nmin = min_ram = 0;
+    free(min_run);
+    min_run = NULL;
+    nrun = 0;
+    bad |= text == NULL || named == NULL;
+    while (!bad && *next != 0) {
+        size_t k = strcspn(next, "\n");
+        char* at = line;
+        char* end;
+        unsigned long id = 0, off, len;
+        char *lo, *hi;
+        int sum = 1, ram = 0;
+        const STATE_SYM* s = NULL;
+        lines++;
+        if (k >= sizeof line) {
+            bad = 1;
+            break;
+        }
+        memcpy(line, next, k);
+        line[k] = 0;
+        next += k + (next[k] != 0);
+        line[strcspn(line, "\r")] = 0;
+        if (strncmp(at, "skip sym ", 9) == 0) {
+            id = isxdigit((unsigned char)at[9]) ? strtoul(at + 9, &end, 16) : 0;
+            bad = !isxdigit((unsigned char)at[9]) || *end != 0;
+            s = bad ? NULL : sym_find(syms, nsyms, (uint32_t)id);
+            if (s != NULL) {
+                named[s - syms] = 1;
+                upto[s - syms] = s->size;
+            }
+            continue;
+        }
+        if (strncmp(at, "nosum ", 6) == 0) {
+            at += 6;
+            sum = 0;
+        }
+        if (strncmp(at, "sym ", 4) == 0) {
+            id = isxdigit((unsigned char)at[4]) ? strtoul(at + 4, &end, 16) : 0;
+            end = isxdigit((unsigned char)at[4]) ? end : at + 4;
+            if (end == at + 4 || *end != ' ') {
+                bad = 1;
+                break;
+            }
+            s = sym_find(syms, nsyms, (uint32_t)id);
+            lo = s != NULL ? (s->bss ? p->span.bss : p->span.data) + s->off : NULL;
+            hi = s != NULL ? lo + s->size : NULL;
+            at = end + 1;
+            off = isxdigit((unsigned char)*at) ? strtoul(at, &end, 16) : 0;
+            end = isxdigit((unsigned char)*at) ? end : at;
+        } else if (strncmp(at, "ram ", 4) == 0) {
+            lo = HOST_RAM(SH4_RAM_BASE);
+            hi = lo + host_ram_size;
+            at += 4;
+            off = isxdigit((unsigned char)*at) ? strtoul(at, &end, 16) : 0;
+            end = isxdigit((unsigned char)*at) ? end : at;
+            min_ram = ram = 1;
+        } else {
+            bad = *at != 0;     /* skip empty lines */
+            continue;
+        }
+        bad = end == at || *end != ' ';
+        at = end + 1;
+        len = isdigit((unsigned char)*at) ? strtoul(at, &end, 10) : 0;   /* no sign, no spaces */
+        bad |= !isdigit((unsigned char)*at) || *end != 0 || len == 0;
+        if (!bad && !ram && s == NULL) {
+            gone++;
+            continue;
+        }
+        if (bad || off >= (unsigned long)(hi - lo) || (ram && len > (unsigned long)(hi - lo) - off)) {
+            bad = 1;
+            break;
+        }
+        if (len > (unsigned long)(hi - lo) - off) {
+            len = (unsigned long)(hi - lo) - off;   /* padding differs by host */
+        }
+        if (s != NULL) {
+            named[s - syms] = 1;
+            upto[s - syms] = off + len > upto[s - syms] ? (uint32_t)(off + len) : upto[s - syms];
+        }
+        bad = !min_add(lo + off, len, sum, (uint32_t)(id + off));
+    }
+    /* bss variables the list didn't mention, and bytes past a variable's last line */
+    for (i = 0; !bad && i < nsyms; i++) {
+        const STATE_SYM* s = &syms[i];
+        if ((named[i] || s->bss) && upto[i] < s->size) {
+            bad = !min_add((s->bss ? p->span.bss : p->span.data) + s->off + upto[i], s->size - upto[i], 0,
+                           s->id + upto[i]);
+        }
+    }
+    free(text);
+    free(upto);
+    free(named);
+    if (bad) {
+        host_log("state: %s line %d isn't a range inside one of the game's names; no state kept", path, lines);
+        free(min_r);
+        min_r = NULL;
+        nmin = 0;
+        fixed_bytes = 0;
+        return 0;
+    }
+    if (nmin > 0 && !min_runs()) {
+        host_log("state: no memory for the list's runs; no state kept");
+        free(min_r);
+        min_r = NULL;
+        nmin = 0;
+        fixed_bytes = 0;
+        return 0;
+    }
+    host_log("state: %d ranges from %s, %lu bytes in %d runs", nmin, path, (unsigned long)fixed_bytes, nrun);
+    if (gone > 0) {
+        host_log("state: %d lines name variables this build doesn't have (renamed?), ignored", gone);
+    }
+    return nmin > 0;
+}
+
+/* A hash of the list and of the no-draw setting, mixed into the build id so both players must use the same. 0 when
+   the whole state is saved */
+uint32_t state_mode_id(void) {
+    int bad;
+    char* text = min_lines(&bad);
+    uint32_t h = 2166136261u;
+    const char* c;
+    if (text == NULL) {
+        return bad;
+    }
+    for (c = text; *c != 0; c++) {
+        h = (h ^ (uint32_t)(unsigned char)*c) * 16777619u;
+    }
+    free(text);
+    if (state_resim_nodraw()) {
+        h ^= 0x5A5A5A5Au;
+    }
+    return h | 2;
+}
+
+/* Skip drawing when rollback replays frames. MVC2_RESIM_NODRAW decides if set. Otherwise on with the small state
+   (its checksum leaves out what drawing writes) and off with the whole state */
+int state_resim_nodraw(void) {
+    const char* e = getenv("MVC2_RESIM_NODRAW");
+    const char* m = getenv("MVC2_STATE_MIN");
+    return e != NULL ? atoi(e) != 0 : m == NULL || strcmp(m, "all") != 0;
+}
+
+/* the small state: the list's ranges copied at each save, main RAM and the program's data through the undo log */
+static int min_init(const HOST_PROGRAM* p) {
+    if (!min_read(p)) {
+        return 0;
+    }
+    /* the port's own state; the graphics library's matrices and projection kept but not checksummed, as SysTrans's
+       routines set them too */
+    board_state(add);
+    nla_state(add);
+    nl_state_min(add, add_nosum);
+    snd_state(add);
+    if (state_program != NULL) {
+        state_program(add);
+    }
+    if (!min_ram) {
+        /* main RAM through the undo log: a fight writes a few pages a frame, loading a file much more */
+        watch = state_watch_host();
+        add_kept(HOST_RAM(SH4_RAM_BASE), host_ram_size, "ram", watch != NULL);
+        /* and the program's data, in case a character or stage no trace played writes there */
+        add_kept(p->span.data, (size_t)(p->span.data_end - p->span.data), "program data", watch != NULL);
+        ram_all = 1;
+        if (watch != NULL) {
+            undo_start();
+        }
+    }
+    stack_most = 128u << 10;
+    if (getenv("MVC2_STATE_REGIONS") != NULL) {
+        int i;
+        for (i = 0; i < nregions; i++) {
+            host_log("state: %-24s %7lu bytes%s", region[i].name, (unsigned long)region[i].n,
+                     region[i].live ? " (the undo log's)" : "");
+        }
+    }
+    inited = 1;
+    host_log("state: %d regions and %d ranges, %lu KB and the stack", nregions, nmin, (unsigned long)(fixed_bytes >> 10));
+    return 1;
+}
+
 int state_init(void) {
     const HOST_PROGRAM* p = board_program();
     int level;
@@ -162,6 +530,9 @@ int state_init(void) {
     }
     if (p == NULL) {
         return 0;
+    }
+    if ((getenv("MVC2_STATE_MIN") == NULL || strcmp(getenv("MVC2_STATE_MIN"), "all") != 0) && !state_sums_only) {
+        return min_init(p);
     }
     /* MVC2_STATE_UNDO=0: all copied; 1: main RAM kept by the undo log; 2 (unless told): the program's data and bss
        too */
@@ -213,6 +584,10 @@ void state_save(STATE* s) {
         memcpy(at, region[i].p, region[i].n);
         at += region[i].n;
     }
+    for (i = 0; i < nrun; i++) {
+        memcpy(at, min_run[i].p, min_run[i].n);
+        at += min_run[i].n;
+    }
     if (undo) {
         uint64_t t = now_ticks();
         s->mark = state_undo_mark();
@@ -226,14 +601,14 @@ void state_save(STATE* s) {
     s->frame = host_frame();
 }
 
-void state_load(const STATE* s) {
+int state_load(const STATE* s) {
     const unsigned char* at = s->data;
     int i;
     if (undo) {
         uint64_t t = now_ticks();
         if (!state_undo_back(s->mark)) {
             host_log("state: the undo log can't go back to frame %u", s->frame);
-            abort();
+            return 0;
         }
         back_ticks += now_ticks() - t;
     }
@@ -243,10 +618,15 @@ void state_load(const STATE* s) {
             at += region[i].n;
         }
     }
+    for (i = 0; i < nrun; i++) {
+        memcpy(min_run[i].p, at, min_run[i].n);
+        at += min_run[i].n;
+    }
     board_stack_load(at, s->stack);
     if (state_loaded != NULL) {
         state_loaded();
     }
+    return 1;
 }
 
 int state_stops(void) {
@@ -341,10 +721,16 @@ void state_peer_image(uint32_t lo, uint32_t hi) {
     pieces_whole = 1;       /* the words in its span hash differently now */
 }
 
+static int syms_done;
+
 static void syms_init(void) {
     const HOST_PROGRAM* p = board_program();
     uint32_t most = 0;
     unsigned i;
+    if (syms_done) {
+        return;
+    }
+    syms_done = 1;
     image_span(&image_lo, &image_hi);
     syms = state_syms(p, &nsyms);
     data_at = (uintptr_t)p->span.data;
@@ -861,6 +1247,13 @@ void state_close(void) {
     name_words = NULL;
     syms = NULL;
     nsyms = 0;
+    syms_done = 0;
+    free(min_r);            /* the next session reads the list again */
+    min_r = NULL;
+    nmin = min_ram = 0;
+    free(min_run);
+    min_run = NULL;
+    nrun = 0;
     nram_regions = nlive_prog = 0;
     pieces_ok = sums_done = 0;
     pieces_m = NULL;
@@ -875,14 +1268,19 @@ void state_close(void) {
     inited = 0;
 }
 
+/* the host's regions the peers compare: not the game's own (main RAM, the program's: hashed apart), the sound's or the
+   disc's (each host's own), or the matrices drawing remakes */
+static int peer_summed(const char* name) {
+    return (nsyms == 0 || strncmp(name, "program", 7) != 0) && strcmp(name, "ram") != 0 &&
+           strncmp(name, "sound", 5) != 0 && strncmp(name, "gd ", 3) != 0 && strcmp(name, "xm") != 0 &&
+           strcmp(name, "view_stack") != 0 && strcmp(name, "proj_stack") != 0;
+}
+
 /* the regions outside main RAM and the names: the host's few, hashed whole each time */
 static uint32_t sum_others(uint32_t h, const void* m, size_t mn) {
     int i;
     for (i = 0; i < nregions; i++) {
-        const char* name = region[i].name;
-        if ((nsyms == 0 || strncmp(name, "program", 7) != 0) && strcmp(name, "ram") != 0 &&
-            strncmp(name, "sound", 5) != 0 && strncmp(name, "gd ", 3) != 0 && strcmp(name, "xm") != 0 &&
-            strcmp(name, "view_stack") != 0 && strcmp(name, "proj_stack") != 0) {
+        if (peer_summed(region[i].name)) {
             const unsigned char* d = (const unsigned char*)region[i].p;
             h = hash_less(h, d, d, region[i].n, m, mn);
         }
@@ -915,9 +1313,7 @@ static void sums_write(unsigned frame, const void* m, size_t mn) {
     }
     for (i = 0; i < nregions; i++) {
         const char* name = region[i].name;
-        if ((nsyms == 0 || strncmp(name, "program", 7) != 0) && strcmp(name, "ram") != 0 &&
-            strncmp(name, "sound", 5) != 0 && strncmp(name, "gd ", 3) != 0 && strcmp(name, "xm") != 0 &&
-            strcmp(name, "view_stack") != 0 && strcmp(name, "proj_stack") != 0) {
+        if (peer_summed(name)) {
             const unsigned char* d = (const unsigned char*)region[i].p;
             fprintf(sums_file, "region %s %lu %08X\n", name, (unsigned long)region[i].n,
                     (unsigned)hash_less(0, d, d, region[i].n, m, mn));
@@ -975,11 +1371,126 @@ uint32_t state_sum_rolling(unsigned frame, unsigned parts) {
                       m, mn);
 }
 
+/* The small state's checksum, the same on every host. It covers the port's regions the peers compare and each
+   checksummed range (hash_words makes pointers host-independent and drops trailing zero words, since padding before
+   the next variable differs by host). Main RAM isn't in it: in a fight only drawing and file reads write there */
+static uint32_t min_hash(const STATE* s) {
+    /* MVC2_STATE_MIN_PARTS=file: log each range's hash for every frame from MVC2_STATE_MIN_PARTS_AT on (board frames,
+       not session frames), or every 500th frame, to compare hosts */
+    static FILE* parts;
+    static int parts_on = -1;
+    static unsigned parts_at;
+    const unsigned char* at = s->data;
+    uint32_t h = 0, x;
+    int i, log;
+    syms_init();
+    if (parts_on < 0) {
+        const char* e = getenv("MVC2_STATE_MIN_PARTS");
+        parts = e != NULL ? fopen(e, "w") : NULL;
+        parts_on = parts != NULL;
+        parts_at = getenv("MVC2_STATE_MIN_PARTS_AT") != NULL ? (unsigned)atoi(getenv("MVC2_STATE_MIN_PARTS_AT")) : 0;
+    }
+    log = parts_on && (parts_at > 0 ? s->frame >= parts_at : s->frame % 500 == 0);
+    for (i = 0; i < nregions; i++) {
+        if (kept(i) > 0 && !region[i].nosum && peer_summed(region[i].name)) {
+            h = hash_canon(h, at, kept(i));
+            if (log) {
+                fprintf(parts, "%u r %s %08X\n", s->frame, region[i].name, (unsigned)hash_canon(0, at, kept(i)));
+            }
+        }
+        at += kept(i);
+    }
+    for (i = 0; i < nmin; i++) {
+        if (min_r[i].sum) {
+            x = hash_words(min_r[i].seed, at + min_r[i].off, min_r[i].n);
+            h = (h ^ x) * FNV;
+            if (log) {
+                fprintf(parts, "%u s %08X %u %08X\n", s->frame, (unsigned)min_r[i].seed, (unsigned)min_r[i].n,
+                        (unsigned)x);
+            }
+        }
+    }
+    return h;
+}
+
+/* MVC2_STATE_MIN_CHECK=1: keep each frame's ranges from its first save, and log any range that differs when the
+   same frame is saved again. This finds state the trace missed */
+static void min_compare(const STATE* s) {
+    enum { RING = 32 };
+    static struct {
+        unsigned frame;
+        unsigned char* data;
+    } ring[RING];
+    static int on = -1, logged;
+    int k = (int)(s->frame % RING), i;
+    const unsigned char* at = s->data;
+    for (i = 0; i < nregions; i++) {
+        at += kept(i);
+    }
+    if (on < 0) {
+        on = getenv("MVC2_STATE_MIN_CHECK") != NULL;
+    }
+    if (!on) {
+        return;
+    }
+    if (ring[k].data == NULL) {
+        ring[k].data = malloc(fixed_bytes);
+        ring[k].frame = (unsigned)-1;
+        if (ring[k].data == NULL) {
+            return;
+        }
+    }
+    if (ring[k].frame != s->frame) {
+        memcpy(ring[k].data, s->data, fixed_bytes);
+        ring[k].frame = s->frame;
+        return;
+    }
+    {
+        /* the port's regions: log each once, at its first difference */
+        static unsigned char told[MAX_REGIONS];
+        size_t off = 0, j;
+        for (i = 0; i < nregions; i++) {
+            for (j = 0; j < kept(i) && !told[i] && !region[i].nosum; j++) {
+                if (s->data[off + j] != ring[k].data[off + j]) {
+                    told[i] = 1;
+                    host_log("state: frame %u again differs in %s +%lu: %02X, first %02X", s->frame, region[i].name,
+                             (unsigned long)j, s->data[off + j], ring[k].data[off + j]);
+                }
+            }
+            off += kept(i);
+        }
+    }
+    for (i = 0; i < nmin && logged < 400; i++) {
+        size_t j, off = (size_t)(at - s->data) + min_r[i].off;
+        for (j = 0; j < min_r[i].n && min_r[i].sum; j++) {
+            /* log each byte once, at its first difference */
+            static const char* seen[400];
+            const char* p = min_r[i].p + j;
+            int q;
+            if (s->data[off + j] == ring[k].data[off + j]) {
+                continue;
+            }
+            for (q = 0; q < logged && seen[q] != p; q++) {
+            }
+            if (q == logged && logged < 400) {
+                seen[logged++] = p;
+                host_log("state: frame %u again differs at %p (range %d, id %08X +%lu): %02X, first %02X", s->frame,
+                         (void*)p, i, (unsigned)min_r[i].seed, (unsigned long)j, s->data[off + j],
+                         ring[k].data[off + j]);
+            }
+        }
+    }
+}
+
 uint32_t state_checksum(const STATE* s) {
     const void* m;
     size_t mn;
     uint32_t h;
     int seen, written;
+    if (nmin > 0) {
+        min_compare(s);
+        return min_hash(s);
+    }
     sums_init();
     written = sums_wanted(s->frame);
     nl_matrices(&m, &mn);
@@ -1215,6 +1726,22 @@ static void report_diff(const STATE* a, const STATE* b, unsigned frame, int back
         }
         off += region[i].n;
     }
+    for (i = 0; i < nmin; i++) {
+        size_t r = off + min_r[i].off;
+        if (memcmp(a->data + r, b->data + r, min_r[i].n) != 0) {
+            size_t k = 0;
+            while (a->data[r + k] == b->data[r + k]) {
+                k++;
+            }
+            if (fails < 40) {
+                host_log("state: frame %u, %d back: differs in range %d (id %08X%s) at %p (+%lX): %02X, straight %02X",
+                         frame, back, i, (unsigned)min_r[i].seed, min_r[i].sum ? "" : ", not summed",
+                         (void*)(min_r[i].p + k), (unsigned long)k, a->data[r + k], b->data[r + k]);
+            }
+            fails++;
+            return;
+        }
+    }
 }
 
 void state_test_before(HOST_INPUT* in, int poked) {
@@ -1335,7 +1862,9 @@ void state_test_after(HOST_INPUT* in) {
                 naomi_run_frame();
             }
             t = now_ticks();
-            state_load(ring[from % ring_n]);
+            if (!state_load(ring[from % ring_n])) {
+                abort();
+            }
             timed(&t_load, now_ticks() - t);
             board_resim = 1;
             for (k = from; k < at; k++) {

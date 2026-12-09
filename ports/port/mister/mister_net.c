@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "../sdl/hunt.h"
 #include "mister_front.h"
 #include "naomi_host.h"
 #include "net_play.h"
@@ -31,7 +32,7 @@ static void say(const char* text) {
     mister_note(text);
 }
 
-static NET_FRONT front = { now, wait_ms, waiting, say, say, NULL, NULL, 0 };
+static NET_FRONT front = { now, wait_ms, waiting, say, say, hunt_keep, hunt_again, 0 };
 
 int mister_net_catches_up(void) {
     return front.catches_up;

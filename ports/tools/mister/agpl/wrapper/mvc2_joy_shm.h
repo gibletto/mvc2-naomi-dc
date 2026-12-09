@@ -43,18 +43,20 @@ typedef struct {
 enum { MVC2_NET_OFF, MVC2_NET_CONNECTING, MVC2_NET_PLAYING, MVC2_NET_OVER };
 #define MVC2_NET_OTHER 0x200         // connecting: another version seen on this network (never which)
 #define MVC2_NET_EXIT 20             // a netplay run's exit: the game started again as it was
+#define MVC2_RESTART_EXIT 21         // the game asked to be started again (a new crop needs it)
 
 // the pause: running, paused, or not now (netplay, a replay, the test menu)
 enum { MVC2_PAUSE_RUNNING, MVC2_PAUSE_PAUSED, MVC2_PAUSE_NET, MVC2_PAUSE_SCRIPT, MVC2_PAUSE_TEST };
-// the arcade's settings, as its test menu keeps them (JOIN 1: off); then two acts, the defaults and a restart
+// the arcade's settings, as its test menu keeps them (JOIN 1: off); crop= (-1: none); then two acts, the
+// defaults and a restart
 enum { MVC2_SET_DIFFICULTY, MVC2_SET_DAMAGE, MVC2_SET_TIMER, MVC2_SET_SPEED, MVC2_SET_CONTINUE, MVC2_SET_JOIN,
-	MVC2_SET_EVENT, MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_FREEPLAY, MVC2_SETS, MVC2_SET_DEFAULTS = 14,
-	MVC2_SET_RESTART = 15 };
+	MVC2_SET_EVENT, MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_FREEPLAY, MVC2_SETS, MVC2_SET_CROP = 13,
+	MVC2_SET_DEFAULTS = 14, MVC2_SET_RESTART = 15 };
 #define MVC2_SETS_SHOWN   1          // set_value holds the arcade's settings
 #define MVC2_SETS_NET     2          // not now: netplay (both sides play the host's)
 #define MVC2_SETS_SCRIPT  4          // not now: a replay or a test runs
 #define MVC2_SETS_TEST    8          // not now: the test menu is open
-#define MVC2_SETS_WAITING 16         // saved, taken at the game's next start
+#define MVC2_SETS_WAITING 16         // saved, taken at the game's next start (crop too)
 #define MVC2_SETS_DC      32         // the Dreamcast version: its settings are its own
 
 #endif

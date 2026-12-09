@@ -621,8 +621,9 @@ int pause_act(int, int)
 }
 
 // The arcade's settings, as its test menu keeps them, on a page of their own: each saved as the test menu's SAVE &
-// EXIT saves it. The game takes them at its start (free play at once), so those say "(restart)", and once one is
-// changed the page offers the restart. Read only in netplay (both sides play the host's), a replay or the test menu.
+// EXIT saves it. The game takes them at its start (free play at once), so those say "(restart)", and the page has a
+// restart. Read only in netplay (both sides play the host's), a replay or the test menu. Crop (mvc2.cfg's crop=,
+// lines cut at the top and the bottom for HDMI) is there in both versions and can change any time.
 struct SetLine { const char *name; int max; const char *const *words; int plus; };
 const char *const kOffOn[] = { "Off", "On" };
 const char *const kOnOff[] = { "On", "Off" };
@@ -661,68 +662,115 @@ void set_ask(int which, int value)
 	logf("settings: %d asked for as %d", which, value);
 }
 
+int g_set_row[16];                // what each line of the page is: an MVC2_SET_*, or -1
+
 int set_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
 {
 	uint32_t st = g_joy ? g_joy->set_state : 0;
-	bool can = (st & MVC2_SETS_SHOWN) && !(st & (MVC2_SETS_NET | MVC2_SETS_SCRIPT | MVC2_SETS_TEST)) &&
-		g_net == NET_NONE;
-	int n = 0;
+	bool off = (st & (MVC2_SETS_NET | MVC2_SETS_SCRIPT | MVC2_SETS_TEST)) || g_net != NET_NONE;
+	bool can = (st & MVC2_SETS_SHOWN) && !off;
+	int n = 0, crop = set_value(MVC2_SET_CROP);
 	*pick = 0;
 	*raw = 0;
-	if (!(st & MVC2_SETS_SHOWN))
+	for (int i = 0; i < 16; i++) g_set_row[i] = -1;
+	if (!(st & (MVC2_SETS_SHOWN | MVC2_SETS_DC)))
 	{
-		if (st & MVC2_SETS_DC)
-		{
-			strcpy(line[n++], " The Dreamcast version keeps");
-			strcpy(line[n++], " its settings in its own");
-			strcpy(line[n++], " Options menu.");
-		}
-		else strcpy(line[n++], " Not ready yet");
+		strcpy(line[n++], " Not ready yet");
 		return n;
 	}
-	for (int i = 0; i < MVC2_SETS; i++)
+	if (st & MVC2_SETS_DC)
 	{
-		const SetLine &l = kSetLines[i];
-		int v = set_value(i);
-		char w[16];
-		if (l.words) snprintf(w, sizeof(w), "%s", v >= 0 && v <= l.max ? l.words[v] : "?");
-		else snprintf(w, sizeof(w), "%d", v + l.plus);
-		put_line(line[n], l.name, w);
-		if (can) *pick |= 1u << n;
-		n++;
+		strcpy(line[n++], " The Dreamcast version keeps");
+		strcpy(line[n++], " its settings in its own");
+		strcpy(line[n++], " Options menu.");
+		line[n++][0] = 0;
 	}
-	if (can) *pick |= 1u << n;
-	strcpy(line[n++], " Default settings");
+	else
+	{
+		for (int i = 0; i < MVC2_SETS; i++)
+		{
+			const SetLine &l = kSetLines[i];
+			int v = set_value(i);
+			char w[16];
+			if (l.words) snprintf(w, sizeof(w), "%s", v >= 0 && v <= l.max ? l.words[v] : "?");
+			else snprintf(w, sizeof(w), "%d", v + l.plus);
+			put_line(line[n], l.name, w);
+			if (can) *pick |= 1u << n;
+			g_set_row[n++] = i;
+		}
+		if (can) *pick |= 1u << n;
+		g_set_row[n] = MVC2_SET_DEFAULTS;
+		strcpy(line[n++], " Default settings");
+	}
+	if (crop >= 0)
+	{
+		char w[16];
+		snprintf(w, sizeof(w), crop ? "%d lines" : "Off", crop);
+		put_line(line[n], "Crop (restart)", w);
+		*pick |= 1u << n;
+		g_set_row[n++] = MVC2_SET_CROP;
+	}
 	line[n++][0] = 0;
-	if (!can)
+	if (off)
 	{
 		strcpy(line[n++], g_net != NET_NONE || (st & MVC2_SETS_NET) ? " Off during online play" :
 			st & MVC2_SETS_SCRIPT ? " Off while a replay plays" : " Off while the test menu is on");
+		if (g_net == NET_NONE || n >= max) return n;	// in netplay the restart leaves the session
 	}
-	else if (st & MVC2_SETS_WAITING)
-	{
-		*pick |= 1u << n;
-		strcpy(line[n++], " Restart the game now");
-		if (n < max) strcpy(line[n++], " to take the changes");
-	}
+	*pick |= 1u << n;
+	g_set_row[n] = MVC2_SET_RESTART;
+	strcpy(line[n++], " Restart the game");
+	if ((st & MVC2_SETS_WAITING) && n < max) strcpy(line[n++], " to take the changes");
 	return n;
 }
 
 int set_act(int row, int key)
 {
-	if (row < MVC2_SETS)
+	int which = row >= 0 && row < 16 ? g_set_row[row] : -1;
+	if (which >= 0 && which < MVC2_SETS)
 	{
-		int v = set_value(row), top = kSetLines[row].max + 1;
+		int v = set_value(which), top = kSetLines[which].max + 1;
 		v = key == MENU_KEY_LEFT ? (v + top - 1) % top : (v + 1) % top;
-		set_ask(row, v);
+		set_ask(which, v);
 	}
-	else if (row == MVC2_SETS && key == MENU_KEY_SELECT) set_ask(MVC2_SET_DEFAULTS, 0);
-	else if (key == MENU_KEY_SELECT)
+	else if (which == MVC2_SET_CROP)
 	{
-		set_ask(MVC2_SET_RESTART, 0);
+		// 8 lines a step, 0 to 120, round
+		int v = set_value(which);
+		v = key == MENU_KEY_LEFT ? (v == 0 ? 120 : (v - 1) / 8 * 8) : (v >= 120 ? 0 : v / 8 * 8 + 8);
+		set_ask(which, v);
+	}
+	else if (which == MVC2_SET_DEFAULTS && key == MENU_KEY_SELECT) set_ask(MVC2_SET_DEFAULTS, 0);
+	else if (which == MVC2_SET_RESTART && key == MENU_KEY_SELECT)
+	{
+		if (g_net != NET_NONE) net_restart(NET_NONE);
+		else set_ask(MVC2_SET_RESTART, 0);
 		return MENU_EXTRA_CLOSE;
 	}
 	return MENU_EXTRA_DRAW;
+}
+
+// the main page's Restart the game: the same as the settings page's, with why not when it can't. In netplay it
+// leaves the session, as the Netplay page's Leave does, and the game starts again on its own.
+int restart_act(int, int)
+{
+	uint32_t st = g_joy ? g_joy->set_state : 0;
+	g_said_title = "Restart";
+	if (g_net != NET_NONE)
+	{
+		g_said = nullptr;
+		net_restart(NET_NONE);
+	}
+	else if (!g_joy) g_said = "\n\n The game can't be restarted";
+	else if (st & MVC2_SETS_NET) g_said = "\n\n No restart in online play";
+	else if (st & MVC2_SETS_SCRIPT) g_said = "\n\n No restart while a replay\n plays";
+	else if (st & MVC2_SETS_TEST) g_said = "\n\n No restart in the test menu";
+	else
+	{
+		g_said = nullptr;
+		set_ask(MVC2_SET_RESTART, 0);
+	}
+	return MENU_EXTRA_CLOSE;
 }
 
 // the page drawn again when the game's settings or their state move
@@ -730,7 +778,7 @@ int set_poll()
 {
 	if (!g_joy) return MENU_EXTRA_STAY;
 	uint32_t h = g_joy->set_state * 31 + g_joy->set_taken;
-	for (int i = 0; i < MVC2_SETS; i++) h = h * 31 + (uint8_t)g_joy->set_value[i];
+	for (int i = 0; i < 16; i++) h = h * 31 + (uint8_t)g_joy->set_value[i];
 	if (h == g_set_shown) return MENU_EXTRA_STAY;
 	g_set_shown = h;
 	return MENU_EXTRA_DRAW;
@@ -955,6 +1003,9 @@ int main(int argc, char *argv[])
 	menu_extra[2].rows = net_rows;
 	menu_extra[2].act = net_act;
 	menu_extra[2].poll = net_poll;
+	menu_extra[3].label = " Restart the game";
+	menu_extra[3].act = restart_act;
+	menu_extra[3].gap = 1;
 	acquire_console();
 	if (!g_gl) user_io_status_set("[9]", 1);
 	input_set_joy_passthrough(1);
@@ -1013,6 +1064,11 @@ int main(int argc, char *argv[])
 			char text[160];
 			snprintf(text, sizeof(text), "\n\n %.27s\n %.27s", g_net_said, strlen(g_net_said) > 27 ? g_net_said + 27 : "");
 			InfoMessage(text, 4000, "Netplay");
+			continue;
+		}
+		if (WIFEXITED(status) && WEXITSTATUS(status) == MVC2_RESTART_EXIT)
+		{
+			logf("the game asked to start again");
 			continue;
 		}
 		if (!restart) back_to_menu();
