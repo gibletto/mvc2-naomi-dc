@@ -987,7 +987,7 @@ void ctr_hung(const char* text, int cpu_too) {
    bottom's text flushed with them */
 /* a switch or restart puts the layers' data back as it began: what this front end set in them, kept through it */
 static void restarting(int after) {
-    static uint32_t cache_bytes;
+    static uint32_t cache_bytes, ram_size;
 #ifdef MVC2_PROF
     static void (*perf)(int at);
 #endif
@@ -996,11 +996,13 @@ static void restarting(int after) {
     }
     if (!after) {
         cache_bytes = naomi_rom_cache_bytes;
+        ram_size = host_ram_size;
 #ifdef MVC2_PROF
         perf = aica_perf;
 #endif
     } else {
         naomi_rom_cache_bytes = cache_bytes;
+        host_ram_size = ram_size;     /* the Dreamcast's 16 MB alone, when that is all that was mapped */
 #ifdef MVC2_PROF
         aica_perf = perf;
 #endif

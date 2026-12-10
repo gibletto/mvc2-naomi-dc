@@ -28,6 +28,7 @@
 #include "rd_gl1.h"
 #include "frame_log.h"
 #include "../sdl/hunt.h"
+#include "snd.h"
 #include "snd_drv.h"
 #include "test_mode.h"
 #include "menu_font.h"
@@ -274,8 +275,9 @@ static void pause_frame(void) {
 }
 
 /* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=
-   from mvc2.cfg, and a restart to take them. The settings and the restart are off in netplay, while a replay or a
-   test plays, or in the test menu; crop can change any time, since it only changes how the game is shown. */
+   and volume= from mvc2.cfg, and a restart to take them. The settings and the restart are off in netplay, while a
+   replay or a test plays, or in the test menu; crop and the volume can change any time, since they only change how
+   the game is shown and heard. */
 static int restart_req, restart_fresh;
 
 /* crop= as mvc2.cfg has it now */
@@ -302,6 +304,9 @@ static void settings_poll(void) {
         snprintf(text, sizeof text, "%d", value < 0 ? 0 : value > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : value);
         config_set("crop", text);
         host_log("settings: crop set to %s, taken at the next start", text);
+    } else if (asked && which == MISTER_SET_VOLUME) {
+        snd_save_volume(value);
+        host_log("settings: volume set to %d", snd_volume());
     } else if (asked && state != 0) {
         host_log("settings: not now");
     } else if (asked && which == MISTER_SET_RESTART) {
@@ -324,6 +329,8 @@ static void settings_poll(void) {
     }
     state |= dc ? MISTER_SETS_DC : 0;
     values[MISTER_SET_CROP] = (int8_t)(crop >= 0 ? crop_saved() : -1);
+    values[MISTER_SET_VOLUME] = (int8_t)snd_volume();
+    state |= MISTER_SETS_VOLUME;
     state |= crop >= 0 && crop_saved() != crop ? MISTER_SETS_WAITING : 0;
     mister_settings_state(state, values, (int)sizeof values);
 }
@@ -746,7 +753,7 @@ static void gl_shot(unsigned n) {
     static uint32_t px[RD_WIDTH * RD_HEIGHT];
     char name[40];
     if (pending != 0) {
-        rd_gl1_read(px);
+        rd_gl1_read_shown(px);
         snprintf(name, sizeof name, "shot_%u.bmp", pending);
         save_bmp(name, px, RD_WIDTH, RD_HEIGHT);
         pending = 0;
@@ -788,7 +795,7 @@ static void present_gl(uint64_t start) {
     gl_sum_add(&rd_gl1_stats);
     presented++;
     if (pending != 0) {
-        rd_gl1_read(frame);
+        rd_gl1_read_shown(frame);
         snprintf(name, sizeof name, "shot_%u.bmp", pending);
         save_bmp(name, frame, RD_WIDTH, RD_HEIGHT);
         pending = 0;
@@ -1209,7 +1216,7 @@ int main(int argc, char** argv) {
             if (net_debt >= 1) {
                 net_debt -= 1;
                 net_hold();
-                net_keep_coin(&input);
+                net_keep_presses(&input);
                 continue;
             }
             if (net_debt <= -1) {

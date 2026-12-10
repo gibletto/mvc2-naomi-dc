@@ -1,5 +1,5 @@
 /*
- * menu_sdl.c  The controls screen (F1): each player's keys and buttons, the renderer, full screen, the sound's output and mode, netplay (netmenu_sdl.c), and exit, over the paused game
+ * menu_sdl.c  The controls screen (F1): each player's keys and buttons, the renderer, full screen, the sound's output, mode and volume, netplay (netmenu_sdl.c), and exit, over the paused game
  */
 
 #include <stdio.h>
@@ -12,11 +12,12 @@
 #include "input_sdl.h"
 #include "menu_sdl.h"
 #include "menu_font.h"
+#include "snd.h"
 #ifdef MVC2_NETPLAY
 #include "netmenu_sdl.h"
 #endif
 
-enum { SCALE = 2, CW = 6 * SCALE, CH = 17, LEFT = 32, TOP = 16 };     /* 26 lines */
+enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16 };     /* 28 lines */
 
 #define WHITE 0xFFFFFFFFu
 #define YELLOW 0xFFFFE040u
@@ -39,7 +40,7 @@ static const char* const labels[ACTIONS] = {
 };
 
 enum {
-    ROW_RENDERER = ACTIONS, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_FULL, ROW_OUTPUT, ROW_MODE, ROW_DEFAULTS,
+    ROW_RENDERER = ACTIONS, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_FULL, ROW_OUTPUT, ROW_MODE, ROW_VOLUME, ROW_DEFAULTS,
 #ifdef MVC2_NETPLAY
     ROW_NETPLAY,
 #endif
@@ -191,6 +192,12 @@ static void change_mode(void) {
     }
 }
 
+/* the sound's volume, at once, kept in mvc2.cfg as volume: 0 to 100 in steps of 5 */
+static void change_volume(int way) {
+    int v = (snd_volume() + 2) / 5 * 5 + way * 5;
+    snd_save_volume(v);
+}
+
 static const char* setting(int a, char* buf, size_t size) {
     size_t i;
     if (a == ROW_RENDERER) {
@@ -215,6 +222,8 @@ static const char* setting(int a, char* buf, size_t size) {
     } else if (a == ROW_MODE) {
         static const char* const modes[] = { "SHARED", "EXCLUSIVE", "SHARED (EXCLUSIVE REFUSED)" };
         snprintf(buf, size, "%s", sdl_audio_mode() >= 0 ? modes[sdl_audio_mode()] : "SHARED  (WINDOWS ONLY)");
+    } else if (a == ROW_VOLUME) {
+        snprintf(buf, size, "%d%s", snd_volume(), snd_volume() == 0 ? "  (OFF)" : "");
     } else if (renderer_kind() != RENDERER_SOFT) {
         /* OpenGL: the resolution, not the aa */
         int i = gpu_picture(), w = 0, h = 0;
@@ -302,11 +311,11 @@ void menu_draw(uint32_t* frame, int w, int h) {
             draw_text(0, row_line(a), a == ROW_DONE ? "DONE" : "EXIT THE GAME", color);
             continue;
         }
-        if (a >= ROW_RENDERER && a <= ROW_MODE) {
+        if (a >= ROW_RENDERER && a <= ROW_VOLUME) {
             draw_text(0, row_line(a),
                       a == ROW_RENDERER ? "RENDERER" : a == ROW_PICTURE ? "PICTURE" : a == ROW_SPRITES ? "SPRITES"
                       : a == ROW_HUD ? "HUD" : a == ROW_FULL ? "FULL SCREEN" : a == ROW_OUTPUT ? "SOUND OUTPUT"
-                      : "SOUND MODE", color);
+                      : a == ROW_MODE ? "SOUND MODE" : "SOUND VOLUME", color);
             snprintf(line, sizeof line, "< %s >", setting(a, one, sizeof one));
             draw_text(13, row_line(a), line, color);
             continue;
@@ -359,6 +368,11 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         change_output(left ? -1 : 1);
     } else if ((left || right || enter) && row == ROW_MODE) {
         change_mode();
+    } else if ((left || right || enter || reset) && row == ROW_VOLUME) {
+        change_volume(left ? -1 : right ? 1 : 0);
+        if (reset) {
+            snd_save_volume(100);
+        }
     } else if (enter && row == ROW_PICTURE) {
         change_picture(1);
     } else if (left || right) {

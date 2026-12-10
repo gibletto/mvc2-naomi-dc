@@ -5,6 +5,7 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "sdl_front.h"
@@ -193,7 +194,30 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
 
 /* ---- the page ---- */
 
-enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_BACK, ROWS };
+enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROW_BACK, ROWS };
+
+/* net_mode: rollback or delay (no rollback); net_delay: one of DELAYS */
+static int mode_delay(void) {
+    return config_get("net_mode") != NULL && strcmp(config_get("net_mode"), "delay") == 0;
+}
+
+static const char* const DELAYS[] = { "auto", "auto_delay", "auto_rollback", "0", "1", "2", "3", "4", "5", "6" };
+enum { DELAY_CHOICES = sizeof DELAYS / sizeof DELAYS[0] };
+
+static int delay_now(void) {
+    const char* d = config_get("net_delay");
+    int i;
+    for (i = 0; d != NULL && i < DELAY_CHOICES; i++) {
+        if (strcmp(d, DELAYS[i]) == 0) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+static void delay_turn(int way) {
+    config_set("net_delay", DELAYS[(delay_now() + way + DELAY_CHOICES) % DELAY_CHOICES]);
+}
 
 static int open_, row;
 static FIELD_TEXT join;
@@ -277,23 +301,34 @@ static void act(int up, int down, int left, int right, int enter, int back) {
         net_relaunch("--join", "lan");
     } else if (enter && row == ROW_JOIN) {
         start_join();
+    } else if ((left || right || enter) && row == ROW_MODE) {
+        config_set("net_mode", mode_delay() ? "rollback" : "delay");
+    } else if ((left || right || enter) && row == ROW_DELAY) {
+        delay_turn(left ? -1 : 1);
     } else if (back || (enter && row == ROW_BACK)) {
         open_ = 0;
     }
 }
 
 void netmenu_draw(uint32_t* frame, int w, int h) {
-    static const char* const names[ROWS] = { "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "BACK" };
-    static const int lines[ROWS] = { 3, 5, 7, 10 };
-    int i;
+    static const char* const names[ROWS] = { "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE", "DELAY",
+                                             "BACK" };
+    static const int lines[ROWS] = { 3, 5, 7, 10, 11, 13 };
+    char value[32], hint[48];
+    int i, d;
     begin(frame, w, h);
     for (i = 0; i < ROWS; i++) {
         uint32_t color = i == row ? YELLOW : WHITE;
         text_at(0, lines[i], names[i], color);
     }
+    text_at(8, lines[ROW_MODE], mode_delay() ? "< NO ROLLBACK >" : "< ROLLBACK >", row == ROW_MODE ? YELLOW : WHITE);
+    d = delay_now();
+    snprintf(value, sizeof value, d == 0 ? "< AUTO >" : d == 1 ? "< AUTO (PREFER DELAY) >" :
+             d == 2 ? "< AUTO (PREFER ROLLBACK) >" : "< %s >", DELAYS[d]);
+    text_at(8, lines[ROW_DELAY], value, row == ROW_DELAY ? YELLOW : WHITE);
     field_draw(&join, lines[ROW_JOIN] + 1, row == ROW_JOIN ? YELLOW : GREY, row == ROW_JOIN);
     if (note[0] != 0) {
-        text_at(0, 12, note, RED);
+        text_at(0, 15, note, RED);
     }
     if (row == ROW_JOIN && join.editing) {
         text_at(0, 24, "UP/DOWN LETTER   LEFT/RIGHT MOVE", GREY);
@@ -301,6 +336,25 @@ void netmenu_draw(uint32_t* frame, int w, int h) {
     } else if (row == ROW_JOIN) {
         text_at(0, 24, "TYPE OR CTRL+V   A ON A PAD EDITS", GREY);
         text_at(0, 25, "ENTER JOIN   ESC/B BACK", GREY);
+    } else if (row == ROW_MODE) {
+        text_at(0, 22, "NO ROLLBACK: EACH FRAME WAITS FOR THE", GREY);
+        text_at(0, 23, "OTHER SIDE. FOR A WIRED LAN. IF EITHER", GREY);
+        text_at(0, 24, "SIDE PICKS IT, BOTH PLAY IT", GREY);
+        text_at(0, 25, "LEFT/RIGHT CHANGE   ESC/B BACK", GREY);
+    } else if (row == ROW_DELAY) {
+        if (mode_delay()) {
+            text_at(0, 23, "NO ROLLBACK: BOTH SIDES PLAY THE", GREY);
+            text_at(0, 24, "LONGER OF THE TWO DELAYS", GREY);
+        } else if (d == 0) {
+            text_at(0, 23, "SET FROM THE PING AS EACH MATCH STARTS", GREY);
+            text_at(0, 24, "OTHER SIDE TELEPORTS? PREFER DELAY", GREY);
+        } else {
+            snprintf(hint, sizeof hint, "ALWAYS %s FRAMES (ABOUT %d MS).", DELAYS[d], atoi(DELAYS[d]) * 17);
+            text_at(0, 23, d == 1 ? "MORE DELAY, FEWER CORRECTIONS." : d == 2 ? "LESS DELAY, MORE CORRECTIONS." : hint,
+                    GREY);
+            text_at(0, 24, "ONLY CHANGES YOUR SIDE, NOT THEIRS", GREY);
+        }
+        text_at(0, 25, "LEFT/RIGHT CHANGE   ESC/B BACK", GREY);
     } else {
         text_at(0, 25, "ENTER/A SELECT   ESC/B BACK", GREY);
     }

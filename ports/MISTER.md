@@ -100,6 +100,11 @@ separately from Pinedra Collection's games. They cover:
 - 60 or 50 Hz (the game is made for 60), and which output the frame rate follows;
 - for a CRT: picture position, visible area (one set in Pinedra Collection wins) and a flicker filter for 480i.
 
+With a visible area under 100%, the game draws its whole picture straight into the smaller area. Nothing gets cut
+off, and small text and the HUD's name plates are filtered so they stay readable. `MVC2_AREA=smooth` in
+`games/mvc2/env.txt` draws 640x480 off screen and shrinks it with smoothing instead: softer all over, and it costs
+the GPU a second pass. `MVC2_AREA=straight` does neither.
+
 To make the game bigger on HDMI, set **Crop** on the OSD's Game settings page (or put `crop = 24` in
 `games/mvc2/mvc2.cfg`). That cuts lines off the top and bottom (any number up to 120), and the rest fills more of
 the screen. It applies from the next start. Leave it off on a CRT, where it stretches the picture taller instead.
@@ -118,8 +123,9 @@ The game adds these lines at the end of the OSD page:
   join-in, event, sound, demo sound and free play. They're saved the same way the test menu saves them. Free play
   changes straight away. The rest only take effect when the game starts, so they say "(restart)": change one, then
   pick **Restart the game** (or wait for the next start). They're read-only during netplay. The Dreamcast
-  version has its own Options instead. **Crop** (see above) is on this page in both versions, and **Restart the
-  game** starts just the game again, not the MiSTer.
+  version has its own Options instead. **Volume** (0 to 100, `volume` in `mvc2.cfg`, changes straight away) and
+  **Crop** (see above) are on this page in both versions, and **Restart the game** starts just the game again, not
+  the MiSTer.
 - **Restart the game** is also the last line of the page, a quick way to start over. In netplay it leaves the
   session first, like the Netplay page's Leave.
 
@@ -171,9 +177,12 @@ F12 and go to the game's page:
 
 - **Host:** the game restarts and waits. The page shows your code to give the other player.
 - **Join on this network:** joins the first game hosted on your network.
-- **Join with a code:** enter the host's code one character at a time.
-- **Mode** and **Input delay:** delay-based with 1 frame (the default) is best on a wired LAN. Rollback suits the
-  internet.
+- **Join with a code:** enter the host's code, one character at a time.
+- **Mode** and **Input delay:** leave them on Rollback and Auto, which suit a LAN and the internet alike. Auto (prefer
+  delay) gives a long-distance match fewer corrections for a little more delay, and Auto (prefer rollback) does the
+  opposite. Your delay only changes your own screen: if the other player seems to teleport, pick Auto (prefer
+  delay). More delay, less teleporting. No rollback is for a wired LAN tournament. The page explains
+  each choice. Settings kept by an earlier release go back to these defaults once.
 
 The game comes back when the session ends. The settings are saved in `games/mvc2/netplay.txt`. Everything after the
 handshake is encrypted, and only someone with your code can join you from the internet. `PLAYING.md` on the
@@ -191,6 +200,17 @@ game hangs or the MiSTer stops responding), add `PND_CPU_MHZ=800` to `games/mvc2
 Hold Start and Coin for two seconds: the game ends and the MiSTer menu comes back. Or pick Core on the OSD's System
 page and load another one.
 
+## Reporting a problem
+
+Send these two files with your report:
+
+    /media/fat/games/mvc2/logs/last-run.log
+    /media/fat/games/mvc2/logs/wrapper.log
+
+They have what the game and Pinedra's driver said during the last run: missing textures, texture memory, slow
+frames, errors. Every start of the game writes them again, so copy them right after the run that went wrong, before
+you start the game again. Pinedra Collection's own bug report doesn't include them. Send that too if you have it.
+
 ## Licences
 
 The port is under the licence in `licenses/LICENSE.txt`. MiSTer_MVC2 is built from Main_MiSTer and is under the GNU
@@ -204,8 +224,9 @@ GekkoNet, zpp_bits and Monocypher, whose licences are in `licenses` too.
   menu, passing `--arcade` or `--dc`. MiSTer_MVC2 keeps the OSD and pads working, shows the unpack progress, and
   shows an error on the OSD if the game's data is missing.
 - The picture is drawn with OpenGL through Pinedra's driver (`port/render/rd_gl1.c`). `MVC2_GL1` sets its options;
-  the default is `less pool order clut`. `order` and `clut` hand some work to the driver and need Pinedra release
-  20261123 (driver 0.5.44) or later. `MVC2_GL1="less pool"` turns them off.
+  the default is `less pool order clut mips ztile sfilter`. `order` and `clut` hand some work to the driver and need
+  Pinedra release 20261123 (driver 0.5.44) or later. `MVC2_GL1="less pool"` turns them off. `sfilter` and `smooth`
+  are the two ways to draw a smaller visible area (above); `MVC2_AREA` picks one without retyping the rest.
 - Sound is resampled to 48 kHz and written to `/dev/MrAudio`, which the core plays.
 - Pads come from MiSTer_MVC2. Without it, the game reads `/dev/input/event*`: a keyboard works like the PC's keys,
   and pads go by button position, like on the PC. Holding Start and Select for two seconds quits.

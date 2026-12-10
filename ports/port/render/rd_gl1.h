@@ -26,8 +26,12 @@ void rd_gl1_crop(int lines);         /* cut lines off the top and bottom; the wi
    GL's defaults, framebuffer 0 bound, for the other user */
 unsigned rd_gl1_offscreen(int width, int height);
 void rd_gl1_release(void);
-/* what it drew, as ARGB rows from the top (drawn larger, averaged; nothing when smaller) */
+/* what it drew, as ARGB rows from the top (drawn larger, averaged; nothing when smaller, unless smoothed: then the
+   picture before it was shrunk) */
 void rd_gl1_read(uint32_t* argb);
+/* a window narrower than the picture as the screen shows it, the frame shown last, in the middle with black around
+   it; any other as rd_gl1_read */
+void rd_gl1_read_shown(uint32_t* argb);
 /* a picture made on the CPU, RD_WIDTH by RD_HEIGHT ARGB rows from the top, drawn over the whole frame */
 void rd_gl1_show(const uint32_t* argb);
 void rd_gl1_quit(void);
@@ -36,7 +40,11 @@ void rd_gl1_quit(void);
    bottom row first), less (depth tests the other way, the opaque list nearest first), snap=N (the GPU's grid,
    N a pixel), deep=K, shallow=K (the translucent list's cuts), pool (small textures drawn again and again kept),
    atlas, order, clut, ztile=S (big 3D triangles drawn in parts on a grid of S pixels, 128 without =: Pinedra's depths
-   off by at most S/16 units), ztiles (the opaque lists' only) */
+   off by at most S/16 units), ztiles (the opaque lists' only), sfilter (a window smaller than the picture drawn
+   straight, with no second pass: flat triangles' corners kept off the pixels' centres, and flat point-sampled art
+   that isn't a sprite's read with a linear filter where the shrink would drop or double its texels; smooth wins when
+   both are given), smooth (a window smaller than the picture, a CRT's
+   visible area, gets the frame drawn whole off screen and shrunk with a linear filter; needs framebuffer objects) */
 void rd_gl1_options(const char* words);
 
 typedef struct {

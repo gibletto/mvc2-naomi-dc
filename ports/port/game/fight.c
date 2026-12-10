@@ -1,5 +1,6 @@
 /*
- * fight.c  The fight's state copied from the running program's works, for the OSC output (port/sdl/osc.c).
+ * fight.c  The fight's state copied from the running program's works, for the OSC output (port/sdl/osc.c) and
+ * netplay's auto delay (port/net/net_play.c).
  * Built into each game program with its own headers. It only reads, and keeps no data of its own (the program's
  * data is the saved state). Written for this port.
  */

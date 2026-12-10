@@ -72,6 +72,7 @@ struct STATE {
     size_t stack;           /* bytes of the stack kept */
     uint32_t mark;          /* the undo log's, for the live regions */
     uint32_t live_hash;     /* their hash, when checking */
+    int tag;                /* the caller's (state_tag) */
     unsigned char data[];   /* the regions in order, then the stack */
 };
 
@@ -564,8 +565,17 @@ STATE* state_new(void) {
     if (s != NULL) {
         s->frame = 0;
         s->stack = 0;
+        s->tag = -1;
     }
     return s;
+}
+
+void state_tag(STATE* s, int tag) {
+    s->tag = tag;
+}
+
+int state_tag_of(const STATE* s) {
+    return s->tag;
 }
 
 static uint32_t hash_bytes(uint32_t h, const unsigned char* p, size_t n);
@@ -604,6 +614,11 @@ void state_save(STATE* s) {
 int state_load(const STATE* s) {
     const unsigned char* at = s->data;
     int i;
+    /* a saved stack is never empty (it starts with the wait's jump buffer) nor more than is kept */
+    if (s->stack == 0 || s->stack > stack_most) {
+        host_log("state: no sane state to load (frame %u, %lu bytes of stack)", s->frame, (unsigned long)s->stack);
+        return 0;
+    }
     if (undo) {
         uint64_t t = now_ticks();
         if (!state_undo_back(s->mark)) {

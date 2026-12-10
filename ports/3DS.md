@@ -80,6 +80,8 @@ keeps them, and the game restarts with them.
   The bottom screen's HI RES / LO RES button switches it.
 - `pillars = off` leaves the sides black.
 - `render = exact` draws at 640 by 480 and halves it: sharper, but slower.
+- `volume = 0` to `100`: the game's volume, under the console's own slider (100, the default, is the arcade's
+  own level).
 - `freeplay = on` plays the arcade without coins (the DIP menu sets this too).
 - `arcade =` and `dc =` set other data folders.
 

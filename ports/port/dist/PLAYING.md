@@ -141,6 +141,8 @@ The timer, gauges, words and menus:
   [As the arcade](#as-the-arcade) below.
 - **Sound output:** F1's SOUND OUTPUT, or `audio_device`, by name. On Windows the game takes the output for itself
   (SOUND MODE, `audio_exclusive`) for the least delay. See [As the arcade](#as-the-arcade).
+- **Volume:** F1's SOUND VOLUME, or `volume`, from 0 (off) to 100 (the default). In exclusive mode some sound cards
+  ignore Windows' volume, so turn the game down here.
 
 ### Unlock
 
@@ -218,6 +220,8 @@ A New 3DS or New 2DS XL can play too, from its bottom screen's NETPLAY button (s
 - **Join with code or IP:** type or paste (Ctrl+V) the host's code, or an `IP:PORT`, then press Enter. On a pad,
   press A and build the code one character at a time with up and down. If you copied a code before opening the
   page, it's filled in for you.
+- **Mode** and **Delay:** leave them on Rollback and Auto, which suit a LAN, a good connection and a far one. See
+  "The feel" below. They're kept in `mvc2.cfg` as `net_mode` and `net_delay`.
 
 If a router blocks the joining side, their screen shows a code of their own. The host pastes it into **Their code**
 on their screen, and then both routers let the other side in.
@@ -260,13 +264,23 @@ side's input stopped for a tenth of a second or more, which points to a bad conn
 The feel:
 
 - **Rollback** (the default on PC, Linux and MiSTer): `net_delay` frames of input delay, and up to `net_prediction`
-  frames (8) played ahead of the other side's input, then fixed when it arrives. `net_delay = auto` (the default)
-  picks the delay from the ping: 1 frame up to about 45 ms one way, then one more frame per 17 ms, up to 5.
+  frames (8) played ahead of the other side's input, then fixed when it arrives. Each side keeps its own delay: more
+  delay means fewer corrections on your own screen, and the other player's game is the same either way.
+  `net_delay = auto` (the default) picks it from the ping as the session starts and again as each match starts,
+  and keeps it for the match: enough for the trip, its jitter and 4 ms to spare, up to `net_delay_most` (2, or 3 on
+  a screen of 120 Hz or more, which shows each frame sooner). What the ping needs past that is rolled back.
+  `auto_delay` (Auto, prefer delay) goes up to 6 frames, enough to cover a long trip: the game feels heavier, but
+  there are far fewer corrections. `auto_rollback` (Auto, prefer rollback) stays at 1: snappier, but on a long trip
+  the characters jump more when they're corrected. A number from 0 to 10 keeps it fixed.
+  **If the other player seems to teleport** (Magneto's dashes show it most), raise your own delay: Auto (prefer
+  delay). More delay, less teleporting, and it only changes your side. A frame of delay for each 33 ms of ping
+  takes it away completely.
 - **Delay-based** (`net_mode = delay`, and always against a 3DS or PSP): each frame waits for the other side's
   input, and nothing is ever replayed. The delay is at least what the ping needs.
 
-The two sides play the lower of their settings: if one plays delay-based, both do. The longer delay and the smaller
-prediction win, and both run at the slower side's frame rate.
+The two sides play the lower of their settings: if one plays delay-based, both do, with the longer delay. The
+smaller prediction wins, and both run at the slower side's frame rate. A button pressed while the game holds a frame
+or waits on a late packet counts in the next frame instead of being lost.
 
 **A LAN tournament:** go wired, with both sides on delay-based and one frame of delay (`net_mode = delay`,
 `net_delay = 1`). On a wired LAN the inputs arrive within a few milliseconds, so nothing is ever replayed, and a late

@@ -53,6 +53,7 @@ static SDL_Texture* screen;
 #ifdef MVC2_SDL3
 static SDL_GPUDevice* gpu;
 static SDL_Texture* gpu_screen;
+static SDL_Texture* layer;          /* F1's and the pause's, over the GPU's own frame: 640 by 480, see-through */
 static int glr;             /* the OpenGL renderer (gl_sdl.c), where SDL_GPU has neither Vulkan nor Direct3D 12 */
 #define gl_uploads() (glr ? rd_gl1_stats.uploads : 0)
 #define gl_upload_kb() (glr ? rd_gl1_stats.upload_bytes >> 10 : 0)
@@ -90,32 +91,33 @@ static uint32_t pressed(int side) {
     const char* p = getenv("MVC2_PRESS");
     uint32_t bits = 0;
     while (p != NULL && *p != 0) {
-        char name[16];
+        char entry[32], name[16];
         unsigned at;
-        size_t i;
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "switch") == 0) {
-            switch_req = 1;
-        }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "coin") == 0 &&
-            coin_at != at) {
-            coin_req = 1;
-            coin_at = at;
-        }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "pause") == 0 &&
-            pause_at != at && side == 0) {
-            pause_req = 1;
-            pause_at = at;
-        }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented >= at && presented < at + 5) {
-            const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
-            for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-                if (strcmp(key, keys[i].name) == 0) {
-                    bits |= keys[i].bit;
+        size_t i, n = strcspn(p, ",");
+        /* an entry at a time: glibc's sscanf measures the whole string it's given, each call */
+        snprintf(entry, sizeof entry, "%.*s", (int)(n < sizeof entry ? n : sizeof entry - 1), p);
+        if (sscanf(entry, "%u:%15[a-z0-9]", &at, name) == 2) {
+            if (presented == at && strcmp(name, "switch") == 0) {
+                switch_req = 1;
+            }
+            if (presented == at && strcmp(name, "coin") == 0 && coin_at != at) {
+                coin_req = 1;
+                coin_at = at;
+            }
+            if (side == 0 && presented == at && strcmp(name, "pause") == 0 && pause_at != at) {
+                pause_req = 1;
+                pause_at = at;
+            }
+            if (presented >= at && presented < at + 5) {
+                const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
+                for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+                    if (strcmp(key, keys[i].name) == 0) {
+                        bits |= keys[i].bit;
+                    }
                 }
             }
         }
-        p = strchr(p, ',');
-        p = p != NULL ? p + 1 : NULL;
+        p = p[n] == ',' ? p + n + 1 : NULL;
     }
     return bits;
 }
@@ -823,24 +825,34 @@ static void shot_window(const SDL_FRect* r) {
 }
 #endif
 
-static void show(SDL_Texture* t) {
+/* t, and over (a 640 by 480 layer, or NULL) on top of it in the same place */
+static void show_over(SDL_Texture* t, SDL_Texture* over) {
 #ifdef MVC2_SDL3
     SDL_FRect r = { 0, 0, 0, 0 };
 #endif
     SDL_RenderClear(renderer);
 #ifdef MVC2_SDL3
-    if (gpu && gpu_one_to_one && t != NULL) {
+    /* the GPU's frame drawn at the window's size, pixel for pixel; the 640 by 480 screens (the test menu) scaled as
+       ever */
+    if (gpu && gpu_one_to_one && t != NULL && t != screen) {
         int ow, oh;
         SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
         SDL_GetRenderOutputSize(renderer, &ow, &oh);
         r.w = (float)t->w, r.h = (float)t->h, r.x = (float)((ow - t->w) / 2), r.y = (float)((oh - t->h) / 2);
         SDL_RenderTexture(renderer, t, NULL, &r);
+        if (over != NULL) {
+            SDL_RenderTexture(renderer, over, NULL, &r);
+        }
         set_scaling();
     } else {
         SDL_GetRenderLogicalPresentationRect(renderer, &r);
         SDL_RenderTexture(renderer, t, NULL, NULL);
+        if (over != NULL) {
+            SDL_RenderTexture(renderer, over, NULL, NULL);
+        }
     }
 #else
+    (void)over;
     SDL_RenderTexture(renderer, t, NULL, NULL);
 #endif
     if (times_on && times_tex != NULL) {
@@ -860,6 +872,10 @@ static void show(SDL_Texture* t) {
 #ifdef MVC2_SDL3
     watch_vsync();
 #endif
+}
+
+static void show(SDL_Texture* t) {
+    show_over(t, NULL);
 }
 
 static Uint64 fl_draw;     /* MVC2_FRAMELOG */
@@ -1033,6 +1049,11 @@ static int make_renderer(int want) {
     SDL_SetTextureBlendMode(screen, SDL_BLENDMODE_NONE);
 #ifdef MVC2_SDL3
     SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST);     /* SDL3's default is linear */
+    layer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, RD_WIDTH, RD_HEIGHT);
+    if (layer != NULL) {
+        SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(layer, SDL_SCALEMODE_NEAREST);
+    }
 #endif
     set_scaling();
     return screen != NULL;
@@ -1049,7 +1070,7 @@ int renderer_kind(void) {
 /* the renderer closed, with what it holds */
 static void close_renderer(void) {
 #ifdef MVC2_SDL3
-    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen };
+    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen, &layer };
     size_t i;
     for (i = 0; i < sizeof own / sizeof own[0]; i++) {
         if (*own[i] != NULL) {
@@ -1403,22 +1424,36 @@ static void present_test(void) {
     show(screen);
 }
 
-static void present_menu(void) {
+/* F1's screen or the pause's (draw), over the frame the game stopped on: with the GPU, as a layer over its own frame
+   as it was shown, so that stays sharp; else over the frame read back at 640 by 480 */
+static void present_over(void (*draw)(uint32_t* frame, int w, int h)) {
     static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+#ifdef MVC2_SDL3
+    if (gpu && gpu_screen != NULL && layer != NULL) {
+        int i;
+        memset(shown, 0, sizeof shown);
+        draw(shown, RD_WIDTH, RD_HEIGHT);
+        for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
+            shown[i] = shown[i] == 0xFF000000u ? 0xC0000000u : shown[i];    /* darkened from clear: a quarter shows */
+        }
+        SDL_UpdateTexture(layer, NULL, shown, RD_WIDTH * 4);
+        show_over(gpu_screen, layer);
+        return;
+    }
+#endif
     read_frame();
     memcpy(shown, frame, sizeof shown);
-    menu_draw(shown, RD_WIDTH, RD_HEIGHT);
+    draw(shown, RD_WIDTH, RD_HEIGHT);
     SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
     show(screen);
 }
 
+static void present_menu(void) {
+    present_over(menu_draw);
+}
+
 static void present_paused(void) {
-    static uint32_t shown[RD_WIDTH * RD_HEIGHT];
-    read_frame();
-    memcpy(shown, frame, sizeof shown);
-    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
-    SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
-    show(screen);
+    present_over(menu_paused);
 }
 
 /* broken at spaces into lines of cols characters; the y below it */
@@ -1719,7 +1754,7 @@ int main(int argc, char** argv) {
                 net_debt -= 1;
                 net_held++;
                 pace();     /* a frame left out, as a front at a fixed rate does */
-                net_keep_coin(&input);
+                net_keep_presses(&input);
                 continue;
             }
             if (net_fixed && net_debt <= -1) {

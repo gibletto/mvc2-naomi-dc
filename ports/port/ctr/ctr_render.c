@@ -8397,6 +8397,7 @@ void ctr_render_restart(int after) {
         rd_gpu_tl_two_passed = k.two_passed;
         rd_gpu_tl_near_left = k.near_left;
         rd_palette_serial = k.palette_serial + 1;   /* each frame's palette copied again */
+        rd_snap_x = stretch_now;    /* this file's own setting, which the restart put back to 0 */
         return;
     }
     if (lists1 && lists1_have) {

@@ -113,7 +113,10 @@ void state_close(void);                 /* a delay-based session over: its sums 
                                            starts again (on either program); an undo log stays for the run */
 STATE* state_new(void);
 void state_save(STATE* s);
-int state_load(const STATE* s);         /* 0, nothing changed, when the undo log no longer goes back so far */
+int state_load(const STATE* s);         /* 0, nothing changed, when it holds no sane state or the undo log no
+                                           longer goes back so far */
+void state_tag(STATE* s, int tag);      /* the caller's own number for it (netplay's frame); -1 when made */
+int state_tag_of(const STATE* s);
 size_t state_size(const STATE* s);
 size_t state_most(void);                /* the bytes a STATE may take */
 uint32_t state_checksum(const STATE* s);        /* right after its save */

@@ -44,12 +44,33 @@ so neither player sees the other's address.
 | | Rollback | Delay-based |
 |---|---|---|
 | How | predicts the other side's input and fixes frames when it arrives | each frame waits for the other side's input |
-| Delay | from the ping (`net_delay = auto`) | the same |
+| Delay | each side's own, from the ping (`net_delay = auto`), picked again as each match starts | the longer of the two sides' |
 | State | saved every frame, only what changed | never saved |
 | Checksum | every 16th frame | part of the state hashed each frame, compared every 16th |
 
 The two sides agree on the lower of their settings: if either can't roll back (a 3DS), both play delay-based. They
 also need the same release (the game's code, `port/tools/game_id.py`) and the same game data.
+
+In rollback each side plays with its own delay, and it only changes its own rollbacks. GekkoNet keeps the two sides
+in step by how far ahead each one is, and counts each side's delay in that, so a side with 2 frames more delay runs 2
+frames behind: the other side's input reaches it 2 frames sooner, and it rolls back that much less. With
+`net_delay = auto` a side picks its delay from the ping 6 seconds in, as the game starts up, and again as each match
+starts (a match is one fight: during its entrances, before its input counts). It reads GekkoNet's ping four times a
+second and keeps the last 16 seconds, and picks enough frames for the trip of the middle ping, how far the pings
+usually stray from it, and 4 ms to spare, up to `net_delay_most` (2, or 3 on a screen of 120 Hz or more). It raises
+the delay at once, but lowers it only when two matches in a row want it lower. A delay raised repeats the side's last
+input for the new frames, and one lowered leaves out as many new inputs, which is why it only changes then.
+
+In delay-based play, auto picks the delay once, from the ping as the match starts: enough for the trip, with about
+half a frame to spare for a late packet. Off a wired LAN, packets often come late, and each one late pauses both
+sides.
+
+Delay doesn't change how many rollbacks there are: any frame shown on a guess is corrected when the guess was wrong.
+It cuts how many frames a correction changes. The end report's "frames shown on a guess" line measures that (in
+one test at a 130 ms ping, 4.1 frames with no delay and 0.7 with 3, while the other side's stayed near 3.3).
+
+`net_delay = auto_delay` (prefer delay) is auto up to 6 frames, and `auto_rollback` (prefer rollback) auto up to 1.
+If a match ends with auto at its most and big corrections, the end text suggests prefer delay.
 
 Both sides play at the slower one's rate. A PC just takes that rate. A MiSTer's or 3DS's display runs at its own
 fixed rate. In delay-based play, a side whose fixed rate is faster than the agreed one holds a few frames, spread
@@ -75,7 +96,8 @@ machine, and the Dreamcast's disc reads finish in the frame they're asked for.
   repeated packets are dropped.
 - No answer to a stranger is bigger than the question, and answers are rate-limited.
 - If the two games ever differ, the match ends and says so. Long gaps in the other side's input are counted and shown
-  at the end.
+  at the end. In rollback, so are the times the other side's new inputs come 3 frames or more apart, which a lag
+  switch makes: the log has them all, and the end shows them from 10 on (a network makes a few a match).
 - A session that doesn't start within a minute, or goes quiet for 10 seconds, ends.
 
 ## Finding each other
@@ -103,6 +125,8 @@ mvc2 --join 127.0.0.1:7124
 - `MVC2_NET_CUT=every,for`: a lag switch, sending nothing for `for` ms every `every` ms.
 - `MVC2_NET_MODE=delay`: delay-based play.
 - `MVC2_NET_DELAY_FIXED=1`: delay-based play uses the delay as set, not raised for the ping or a faster display.
+- `MVC2_NET_DELAY_MOST=N`: like `net_delay_most`.
+- `MVC2_NET_TEST_DELAYS=d,d,...`: rollback takes these delays as the matches start, one each, instead of auto's.
 - `MVC2_NET_SUM_PARTS=N`: delay-based play's checksum hashes main RAM and the named data in N parts, one per frame
   (default 256; set the same on both sides).
 - `MVC2_STATE_SUMS=file`, `MVC2_STATE_SUMS_AT=frame`: write the checksum's pieces from that frame on, for four frames
