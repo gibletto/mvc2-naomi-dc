@@ -13,6 +13,8 @@
 #include "nl_port.h"
 #include "prof.h"
 
+extern int board_resim;     /* naomi_board.c: a frame run again (rollback) */
+
 #if defined(__PSP__)
 #define big_copy psp_copy       /* by DMA */
 #else
@@ -500,17 +502,25 @@ static size_t texel_bytes(int type, int w, int h, size_t* texel) {
     return mipmapped(kind) && w == h ? bytes * 4 / 3 + *texel : bytes;
 }
 
-#ifdef __3DS__
-/* MVC2_TEX_KEEP_FREED=1: a small texture the game frees kept as it was, with its serial, while the kept ones come to
-   no more than KEEP_MOST bytes; loaded again from a source of the same hash it is back as it was, unpacked again
-   from none (the game frees its sprites' textures at a screen change and loads the same ones after). Any other load
-   into the slot lets go of it as the free would have */
+/* A texture the game frees kept as it was, with its serial; loaded again from a source of the same hash it is back as
+   it was, unpacked and sent to the GPU again from none. Any other load into the slot lets go of it as the free would
+   have. Two cases:
+   - a frame rollback runs again: the frame that loads a fight frees the screen's textures before loading the fight's,
+     and on the first run those slots already took the fight's, so each run again would unpack and send all of them
+     (3.8 MB) again. Up to RESIM_KEEP_MOST bytes.
+   - MVC2_TEX_KEEP_FREED=1 (the 3DS): small ones (the game frees its sprites' textures at a screen change and loads
+     the same ones after), up to KEEP_MOST bytes */
 #define KEEP_ONE 4096
 #define KEEP_MOST (1u << 20)
+#ifdef __3DS__
+#define RESIM_KEEP_MOST (6u << 20)
+#else
+#define RESIM_KEEP_MOST (24u << 20)
+#endif
 static int keep_on = -1;
 static uint8_t kept_freed[NL_MAX_TEX];
 static size_t kept_bytes;
-static uint32_t kept_back;
+static uint32_t kept_back, kept_told;
 
 static int keep_freed(void) {
     if (keep_on < 0) {
@@ -541,7 +551,16 @@ static void kept_let_go_all(void) {
         }
     }
 }
-#endif
+
+static int keep_this(const NL_TEX* t) {
+    if (!t->loaded || !hash_ok[t - nl_tex]) {
+        return 0;
+    }
+    if (board_resim) {
+        return kept_bytes + t->bytes <= RESIM_KEEP_MOST;
+    }
+    return t->bytes <= KEEP_ONE && kept_bytes + t->bytes <= KEEP_MOST && keep_freed();
+}
 
 /* with nl_tex_later: a texture no frame in flight draws, whose texels can wait for its next draw */
 static int may_wait(const NL_TEX* t, int type, int w, int h, size_t n) {
@@ -611,7 +630,6 @@ static int tex_load(NL_TEX* t, const NLthd* thd) {
     last_load[t - nl_tex].frame = host_frame();
     last_load[t - nl_tex].fills = host_fills;
     hash = n != 0 ? source_hash64(thd->address, n) : 0;
-#ifdef __3DS__
     if (kept_freed[t - nl_tex]) {
         if (t->type == thd->type && t->tex.width == w && t->tex.height == h && t->tex.levels == levels && n != 0 &&
             loaded_hash[t - nl_tex] == hash) {
@@ -623,7 +641,6 @@ static int tex_load(NL_TEX* t, const NLthd* thd) {
         }
         kept_let_go(t);
     }
-#endif
     if (t->loaded && t->type == thd->type && t->tex.width == w && t->tex.height == h && t->tex.levels == levels) {
         if (n != 0 && hash_ok[t - nl_tex] && loaded_hash[t - nl_tex] == hash) {
             return 1;                                   /* the same source: the same texels and serial */
@@ -652,12 +669,10 @@ static int tex_load(NL_TEX* t, const NLthd* thd) {
     if (t->tex.texels == NULL || t->bytes < room + (wait ? n : 0) || nl_tex_fresh) {
         let_go(t->tex.texels);
         t->tex.texels = host_try_malloc(room + (wait ? n : 0));
-#ifdef __3DS__
         if (t->tex.texels == NULL && kept_bytes != 0) {
             kept_let_go_all();
-            t->tex.texels = host_try_malloc(room);
+            t->tex.texels = host_try_malloc(room + (wait ? n : 0));
         }
-#endif
         t->bytes = room + (wait ? n : 0);
         if (t->tex.texels == NULL) {
             static int told;
@@ -911,12 +926,11 @@ void nl_tex_frame(void) {
     if (!rd_discard || nl_tex_sync) {
         drawn++;
     }
-#ifdef __3DS__
-    if (keep_on > 0 && host_frame() % 600 == 0) {
-        host_log("textures: %lu freed ones loaded again from the same source, %lu KB kept (MVC2_TEX_KEEP_FREED)",
-                 (unsigned long)kept_back, (unsigned long)(kept_bytes >> 10));
+    if (kept_back != kept_told && host_frame() % 600 == 0) {
+        kept_told = kept_back;
+        host_log("textures: %lu freed ones loaded again from the same source, %lu KB kept", (unsigned long)kept_back,
+                 (unsigned long)(kept_bytes >> 10));
     }
-#endif
     if (nretired == 0) {
         return;
     }
@@ -934,8 +948,7 @@ void nl_tex_frame(void) {
 }
 
 void nl_tex_free(NL_TEX* t) {
-#ifdef __3DS__
-    if (t->loaded && hash_ok[t - nl_tex] && t->bytes <= KEEP_ONE && kept_bytes + t->bytes <= KEEP_MOST && keep_freed()) {
+    if (keep_this(t)) {
         kept_freed[t - nl_tex] = 1;
         kept_bytes += t->bytes;
         t->loaded = 0;
@@ -945,7 +958,6 @@ void nl_tex_free(NL_TEX* t) {
         kept_let_go(t);
         return;
     }
-#endif
     t->loaded = 0;
     t->later = 0;
     retire(t->tex.texels);
@@ -966,15 +978,12 @@ size_t nl_tex_held(void) {
 /* when the board stops */
 void nl_tex_free_all(void) {
     int i;
-#ifdef __3DS__
     if (kept_back != 0) {
-        host_log("textures: %lu freed ones loaded again from the same source (MVC2_TEX_KEEP_FREED)",
-                 (unsigned long)kept_back);
+        host_log("textures: %lu freed ones loaded again from the same source", (unsigned long)kept_back);
     }
     memset(kept_freed, 0, sizeof kept_freed);
     kept_bytes = 0;
-    kept_back = 0;
-#endif
+    kept_back = kept_told = 0;
     retire_all();
     for (i = 0; i < NL_MAX_TEX; i++) {
         free(nl_tex[i].tex.texels);     /* the mip levels too */
@@ -1027,17 +1036,23 @@ int nlCommonTextureReloadDrawn(int index, const void* texels, int drawn) {
     return reload(t, texels, side);
 }
 
-/* palettes */
+/* palettes: the game's (in the state, nl_palette_state) and the drawn one made from it, made again whenever they
+   differ, a load of the state included */
 
 static uint16_t pal_work[1024];
-static int pal_dirty;
+static uint16_t pal_made[1024];
+static int pal_made_mode = -1;
 int nl_palette_direct;
+
+void nl_palette_state(void (*add)(void* p, size_t n, const char* name)) {
+    add(pal_work, sizeof pal_work, "palette");
+    add(&rd_palette_mode, sizeof rd_palette_mode, "palette mode");
+}
 
 void nlInitPalette(void* work, int n) {
     (void)work;
     (void)n;
     memset(pal_work, 0, sizeof pal_work);
-    pal_dirty = 1;
 }
 
 void nlPaletteDirectMode(int on) {
@@ -1046,7 +1061,6 @@ void nlPaletteDirectMode(int on) {
 
 void nlSetPaletteMode(int mode) {
     rd_palette_mode = mode;
-    pal_dirty = 1;
 }
 
 void nlSetPaletteData(int no, const uint16_t* colours, int n) {
@@ -1057,7 +1071,6 @@ void nlSetPaletteData(int no, const uint16_t* colours, int n) {
         n = 1024 - no;
     }
     memcpy(&pal_work[no], colours, (size_t)n * 2);
-    pal_dirty = 1;
 }
 
 /* sprite.c's name for it */
@@ -1081,14 +1094,15 @@ static uint32_t argb(uint16_t c) {
 
 void nlLoadCorePaletteData(void) {
     int i;
-    if (!pal_dirty) {
+    if (pal_made_mode == rd_palette_mode && memcmp(pal_made, pal_work, sizeof pal_work) == 0) {
         return;
     }
     for (i = 0; i < 1024; i++) {
         rd_palette[i] = argb(pal_work[i]);
     }
+    memcpy(pal_made, pal_work, sizeof pal_work);
+    pal_made_mode = rd_palette_mode;
     rd_palette_serial++;
-    pal_dirty = 0;
 }
 
 void nlFreePaletteAll(void) {

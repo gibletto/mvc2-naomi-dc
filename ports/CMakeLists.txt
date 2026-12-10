@@ -23,8 +23,9 @@ option(MVC2_SDL3 "the PC front end on SDL3, with the GPU renderer (OFF: SDL2)" O
 # the MiSTer (DE10-Nano, 32-bit ARM Linux): no SDL, its own front end (port/mister), drawn on the Pinedra GPU core by
 # its OpenGL (rd_gl1), its libGL.so.1 loaded at run time, so linked dynamically
 option(MVC2_MISTER "the MiSTer front end" OFF)
-# two players over UDP with rollback (port/sdl/netplay.c, GekkoNet in port/ext/gekkonet: C++20)
-option(MVC2_NETPLAY "the PC front end's netplay" ON)
+# two players over UDP with rollback or delay-based (port/net, GekkoNet in port/ext/gekkonet: C++20), on the PC, Linux
+# and the MiSTer; delay-based alone on the 3DS
+option(MVC2_NETPLAY "netplay (PC, Linux, MiSTer and 3DS)" ON)
 # Linux: netplay's code (port/net, GekkoNet, the relay) with ASan and UBSan, the game's own C without, for
 # tools/maint/net_attack.sh
 option(MVC2_NET_SAN "netplay's code with ASan and UBSan (Linux, tests)" OFF)
@@ -32,6 +33,7 @@ set(NET_SAN)
 if(MVC2_NET_SAN)
     set(NET_SAN -fsanitize=address,undefined -fno-omit-frame-pointer)
 endif()
+option(MVC2_DC_HOLD "PC, Linux and MiSTer: the Dreamcast disc read into memory as the game starts (port/sdl/disc_hold.c)" ON)
 # the fight's state sent over UDP as OSC (port/sdl/osc.c, OSC.md), on the PC, Linux and the MiSTer
 option(MVC2_OSC "the fight's state sent over UDP as OSC (PC, Linux and MiSTer)" ON)
 if(NINTENDO_3DS OR PSP)
@@ -88,10 +90,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_options(-fno-pie)
     add_link_options(-no-pie)
 endif()
-# on x86 at Windows' address, its heap far below the RAM; 64-bit file offsets and inode numbers (a stat on
-# btrfs, or a disc image past 2 GB)
+# on x86 at Windows' address, its heap far below the RAM; on x86 and the MiSTer, 64-bit file offsets and inode
+# numbers (a stat on btrfs or a network share, or a disc image past 2 GB)
 if(LINUX_X86)
     add_link_options(-Wl,-Ttext-segment=0x400000)
+endif()
+if(LINUX_X86 OR MVC2_MISTER)
     add_compile_definitions(_FILE_OFFSET_BITS=64)
 endif()
 # on the PSP no data through $gp (the game's sits at its link's addresses, past $gp's reach), and each division
@@ -130,6 +134,27 @@ option(MVC2_CHECK "the game's C with gcc's float, shift, bounds and division che
 if(MVC2_CHECK)
     list(APPEND GAME_OPTIONS -fsanitize=float-cast-overflow,shift-exponent,bounds,integer-divide-by-zero
          -fsanitize-recover=all)
+endif()
+# every read and write the game makes, traced for finding rollback's smallest state (port/sys/mem_trace.c): a slow
+# build for tests. The thread sanitizer's calls, which come for every access, globals too; library copies go through
+# the link's wraps
+option(MVC2_MTRACE "the memory trace for rollback's smallest state" OFF)
+set(MTRACE_PORT)
+set(MTRACE_LINK)
+if(MVC2_MTRACE)
+    set(MTRACE_PARAMS -fsanitize=thread --param=tsan-instrument-func-entry-exit=0 -fno-builtin-memcpy
+        -fno-builtin-memmove -fno-builtin-memset -fno-builtin-memcmp -fno-builtin-strcpy -fno-builtin-strlen)
+    list(APPEND GAME_OPTIONS ${MTRACE_PARAMS})
+    set(MTRACE_PORT ${MTRACE_PARAMS} -DMVC2_MTRACE)
+    foreach(f memcpy memmove memset memcmp strcpy strncpy strcat strcmp strncmp strlen sprintf vsprintf)
+        list(APPEND MTRACE_LINK -Wl,--wrap=${f})
+    endforeach()
+endif()
+# a gap after each of the game's tables and a check at each read, logged to tables.log (port/naomi/host_tables.c)
+option(MVC2_CHECK_TABLES "the game's C with a gap after each table, to find reads past one" OFF)
+if(MVC2_CHECK_TABLES)
+    list(APPEND GAME_OPTIONS -g -fsanitize=kernel-address --param=asan-instrumentation-with-call-threshold=0
+         --param=asan-globals=1 --param=asan-stack=0 --param=asan-kernel-mem-intrinsic-prefix=1)
 endif()
 option(MVC2_FMAC "the sums SHC fused into one FMAC rounded once, as on the board (OFF: a multiply and an add, as Flycast Dojo plays Fightcade's replays)" ON)
 option(MVC2_PSP_ORDER "PSP: the busiest routines together at the start of the program's code" ON)
@@ -175,16 +200,18 @@ if(WIN32 OR CMAKE_SYSTEM_PROCESSOR MATCHES "x86|i686|AMD64|i386")
     list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/set05_05\.c$" "${PORT}/game/set05_05_host.c")
 endif()
 list(APPEND ARC_SOURCES ${PORT}/game/shl23_00_host.c ${PORT}/game/at02_scene_host.c ${PORT}/game/pl_char_host.c)
-# the fight's state for the OSC output, read by each program with its own headers
-if(MVC2_OSC)
+# the fight's state for the OSC output and netplay's auto delay (its fights' set-ups), read by each program with its
+# own headers
+if(MVC2_OSC OR MVC2_NETPLAY)
     list(APPEND ARC_SOURCES ${PORT}/game/fight.c)
 endif()
 set_source_files_properties(${PORT}/game/shl23_00_host.c ${PORT}/game/at02_scene_host.c ${PORT}/game/pl_char_host.c
                             ${PORT}/game/set05_05_host.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/src)
-if(PSP)
-    list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/sprite\.c$" "${PORT}/game/sprite_host.c")
-    set_source_files_properties(${PORT}/game/sprite_host.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/src)
-endif()
+# sprite.c through port/game/sprite_host.c: no sprite unpacking on a replayed frame not drawn; disp.c through
+# port/game/disp_host.c: the fight's matrices made on it all the same
+list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/sprite\.c$" "${PORT}/game/sprite_host.c")
+list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/disp\.c$" "${PORT}/game/disp_host.c")
+set_source_files_properties(${PORT}/game/sprite_host.c ${PORT}/game/disp_host.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/src)
 # the host runs the game's main() as a coroutine
 set_source_files_properties(${GAME}/src/main.c PROPERTIES COMPILE_DEFINITIONS main=naomi_main)
 
@@ -228,6 +255,9 @@ endif()
 if(MVC2_CHECK)
     list(APPEND NAOMI_SOURCES ${PORT}/naomi/host_check.c)
 endif()
+if(MVC2_CHECK_TABLES)
+    list(APPEND NAOMI_SOURCES ${PORT}/naomi/host_tables.c)
+endif()
 # the test build runs on a New 3DS at an Old 3DS's speed, with its memory
 option(OLD_3DS_TEST "3DS: make the Old 3DS test build" OFF)
 option(CTR_SOFT "3DS: build in the software renderer, for checks" OFF)
@@ -237,12 +267,26 @@ option(MVC2_PROF_FUNCS "3DS: with MVC2_PROF, sample the game's functions" OFF)
 option(MVC2_PROF_GAMEZ "3DS: with MVC2_PROF, time the game's frame by its routines" OFF)
 set(PROGRAM_WRAPS)
 set(PROGRAM_WRAP_SOURCES)
+option(MVC2_GAMEZ "not the 3DS: time the game's frame by its routines, frames run again apart (port/sys/gamez_host.c)" OFF)
+# MVC2_GAMEZ: the game programs' calls between modules to these through port/sys/gamez_wrap.c (its list, GAMEZ in
+# port/sys/gamez.h)
+set(GAMEZ_HOST_WRAPS)
+set(GAMEZ_HOST_SOURCES)
+if(MVC2_GAMEZ AND NOT NINTENDO_3DS)
+    foreach(fn System_Main load_main sound_vsync key_repeat vms_check col_send GameMainMove all_work_move pl_work_move
+               scr_move stage_frame pl_hit_work_set bg_move fog_set hit_ck0 vs_sys_move flash_move disp_prio_clr
+               pl_work_disp game_disp sprite_disp sprite_tex_set lz_unpack Work_move work_list_disp)
+        list(APPEND GAMEZ_HOST_WRAPS -Wl,--wrap=${fn})
+    endforeach()
+    set(GAMEZ_HOST_SOURCES ${PORT}/sys/gamez_wrap.c)
+    add_compile_definitions(MVC2_GAMEZ)
+endif()
 if(NINTENDO_3DS AND MVC2_PROF)
     add_compile_definitions(MVC2_PROF)
     if(MVC2_PROF_GAMEZ)
         add_compile_definitions(MVC2_PROF_GAMEZ)
         # the calls between the game's modules to these go through port/ctr/ctr_gamez_wrap.c, inside each program
-        foreach(fn System_Main SysTrans SysTrans2 load_main sound_vsync key_repeat vms_check col_send GameMainMove
+        foreach(fn System_Main load_main sound_vsync key_repeat vms_check col_send GameMainMove
                    all_work_move pl_work_move scr_move stage_frame pl_hit_work_set bg_move fog_set hit_ck0 vs_sys_move
                    flash_move disp_prio_clr pl_work_disp game_disp sprite_disp sprite_tex_set lz_unpack
                    Work_move work_list_disp)
@@ -314,6 +358,10 @@ else()
             ${PORT}/mister/mister_save.c ${PORT}/mister/mister_prof.c ${PORT}/mister/mister_input.c ${PORT}/sdl/start.c
             ${PORT}/render/rd_gl1.c ${PORT}/render/rd_gl1_tex.c ${PORT}/mister/mister_reader.c ${PORT}/mister/mister_log.c
             ${PORT}/sdl/test_mode.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/hunt.c)
+        if(MVC2_DC_HOLD)
+            list(APPEND FRONT_SOURCES ${PORT}/sdl/disc_hold.c)
+            add_compile_definitions(MVC2_DC_HOLD)
+        endif()
         if(MVC2_OSC)
             list(APPEND FRONT_SOURCES ${PORT}/sdl/osc.c)
         endif()
@@ -342,6 +390,10 @@ else()
     else()
     set(FRONT_SOURCES ${PORT}/sdl/main_sdl.c ${PORT}/sdl/hunt.c ${PORT}/sdl/start.c ${PORT}/sdl/input_sdl.c ${PORT}/sdl/menu_sdl.c
         ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/test_mode.c ${PORT}/sdl/menu_font.c)
+    if(MVC2_DC_HOLD)
+        list(APPEND FRONT_SOURCES ${PORT}/sdl/disc_hold.c)
+        add_compile_definitions(MVC2_DC_HOLD)
+    endif()
     if(MVC2_OSC)
         list(APPEND FRONT_SOURCES ${PORT}/sdl/osc.c)
     endif()
@@ -386,7 +438,8 @@ add_library(mvc2_port OBJECT ${NAOMI_SOURCES} ${HOST_SOURCES})
 target_include_directories(mvc2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
 # the library routines take the game's own types from its headers
 set_source_files_properties(${PORT}/naomi/nl_am.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
-target_compile_options(mvc2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
+target_compile_options(mvc2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT}
+                       ${MTRACE_PORT})
 if(PSP)
     target_compile_definitions(mvc2_port PRIVATE RD_ABGR)     # the GE's 8888 texels
 elseif(MVC2_SDL3 AND NOT NINTENDO_3DS)
@@ -401,10 +454,18 @@ elseif(NOT NINTENDO_3DS)
     set(SDL_LIBS SDL2::SDL2main SDL2::SDL2)
     target_link_libraries(mvc2_port PRIVATE SDL2::SDL2)
 endif()
-# the coroutines and the division by zero, which keep their state when the rest starts again
-add_library(mvc2_sys OBJECT ${SYS_SOURCES} ${PORT}/naomi/naomi_state.c ${PORT}/naomi/state_undo.c ${PORT}/sys/state_watch.c)
+# the coroutines and the division by zero, which keep their state when the rest starts again; and the game's state
+# for rollback, which outlasts a restart too
+add_library(mvc2_sys OBJECT ${SYS_SOURCES} ${PORT}/naomi/naomi_state.c ${PORT}/naomi/state_min.c ${PORT}/naomi/state_undo.c
+            ${PORT}/sys/state_watch.c)
 target_include_directories(mvc2_sys PRIVATE ${PORT}/include ${PORT}/sys)
 target_compile_options(mvc2_sys PRIVATE -O2 -std=gnu17 -Wall ${HOST_FLOAT})
+if(MVC2_MTRACE)
+    target_sources(mvc2_sys PRIVATE ${PORT}/sys/mem_trace.c)
+endif()
+if(MVC2_GAMEZ AND NOT NINTENDO_3DS)
+    target_sources(mvc2_sys PRIVATE ${PORT}/sys/gamez_host.c)
+endif()
 # the names that bracket a relocatable's .data and .bss, linked first and last in it (port/sys/restart.c)
 add_library(mvc2_span_begin OBJECT ${PORT}/game/span_begin.c)
 add_library(mvc2_span_end OBJECT ${PORT}/game/span_end.c)
@@ -456,8 +517,10 @@ function(mvc2_program NAME)
     # and on every host, the calls whose arguments SHC's code takes in an order gcc may not (port/data/arg_order.tsv)
     # and the reads past a table that need the board's word after it, the arguments a call leaves out that the
     # board's register holds, and a module's declarations made the routine's own, as the board's code converts
-    # (port/data/board_reads.tsv, its addresses from the program's map)
-    set(EDITS ${PORT}/data/arg_order.tsv ${PORT}/data/board_reads.tsv)
+    # (port/data/board_reads.tsv, its addresses from the program's map), and the locals a routine reads without
+    # setting them (mostly the z of a position it gives an effect), zero here where the board had what its stack
+    # held, so that every host and both sides of a netplay session read the same (port/data/unset_locals.tsv)
+    set(EDITS ${PORT}/data/arg_order.tsv ${PORT}/data/board_reads.tsv ${PORT}/data/unset_locals.tsv)
     if(P_PROGRAM STREQUAL "dc")
         set(MAP ${GAME}/symbols_dc.txt)
     else()
@@ -512,7 +575,7 @@ function(mvc2_program NAME)
         add_library(${NAME}_local OBJECT ${P_LOCAL})
         target_include_directories(${NAME}_local PRIVATE ${PORT}/include ${GAME}/include)
         target_compile_options(${NAME}_local PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall
-                               ${HOST_ABI} ${HOST_FLOAT})
+                               ${HOST_ABI} ${HOST_FLOAT} ${MTRACE_PORT})
         list(APPEND P_HOST ${NAME}_local)
         set(LOCAL_OBJECTS "$<JOIN:$<TARGET_OBJECTS:${NAME}_local>,\n>\n")
     endif()
@@ -529,17 +592,20 @@ function(mvc2_program NAME)
                 ${GAME}/symbols.txt ${GAME}/symbols_dc.txt ${GAME}/mvc2.sub ${GAME}/mvc2dc.sub
                 ${POINTERS}/pointers.tsv ${POINTERS}/pointers_dc.tsv
         COMMENT "Finding what the ${P_PROGRAM} program uses that nothing defines")
-    add_library(${NAME}_gen OBJECT ${OUT}/host_data.c ${OUT}/host_stubs.c ${PORT}/game/program.c ${PROGRAM_WRAP_SOURCES})
+    # the main loop's calls to the drawing go through port/game/draw_wrap.c, which skips them on replayed frames
+    set(P_WRAPS ${PROGRAM_WRAPS} -Wl,--wrap=SysTrans,--wrap=SysTrans2,--wrap=SysTransSet ${GAMEZ_HOST_WRAPS})
+    add_library(${NAME}_gen OBJECT ${OUT}/host_data.c ${OUT}/host_stubs.c ${PORT}/game/program.c ${PROGRAM_WRAP_SOURCES}
+                ${PORT}/game/draw_wrap.c ${GAMEZ_HOST_SOURCES})
     target_include_directories(${NAME}_gen PRIVATE ${PORT}/include)
     target_compile_options(${NAME}_gen PRIVATE -w)
     target_compile_definitions(${NAME}_gen PRIVATE PROGRAM=${NAME}_program)
-    if(MVC2_OSC)
+    if(MVC2_OSC OR MVC2_NETPLAY)
         target_compile_definitions(${NAME}_gen PRIVATE PROGRAM_FIGHT=host_fight)
     endif()
     file(GENERATE OUTPUT ${OUT}/objects.rsp
          CONTENT "$<TARGET_OBJECTS:mvc2_span_begin>\n$<JOIN:$<TARGET_OBJECTS:${NAME}_game>,\n>\n$<JOIN:$<TARGET_OBJECTS:${NAME}_gen>,\n>\n${LOCAL_OBJECTS}$<TARGET_OBJECTS:mvc2_span_end>\n")
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${NAME}.o
-        COMMAND ${CMAKE_C_COMPILER} -r -nostdlib -Wl,-d ${RELOC_FLAGS} ${PROGRAM_WRAPS} @${OUT}/objects.rsp -o ${OUT}/all.o
+        COMMAND ${CMAKE_C_COMPILER} -r -nostdlib -Wl,-d ${RELOC_FLAGS} ${P_WRAPS} @${OUT}/objects.rsp -o ${OUT}/all.o
         COMMAND ${CMAKE_OBJCOPY} --redefine-syms=${OUT}/host_rename.txt -G ${SYM_PREFIX}${NAME}_program
                 ${OUT}/all.o ${CMAKE_BINARY_DIR}/${NAME}.o
         DEPENDS ${NAME}_game ${NAME}_gen $<TARGET_OBJECTS:${NAME}_game> $<TARGET_OBJECTS:${NAME}_gen>
@@ -575,7 +641,8 @@ list(APPEND DC_SOURCES ${DC_ONLY_SOURCES})
 add_library(mvc2_dc OBJECT ${PORT}/dc/dc_board.c ${PORT}/dc/dc_gd.c ${PORT}/dc/dc_shinobi.c ${PORT}/dc/dc_adx.c
             ${PORT}/dc/dc_vmu.c)
 target_include_directories(mvc2_dc PRIVATE ${PORT}/include ${GAME}/include ${PORT}/snd)
-target_compile_options(mvc2_dc PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
+target_compile_options(mvc2_dc PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT}
+                       ${MTRACE_PORT})
 mvc2_program(dc PROGRAM dc SOURCES ${DC_SOURCES} DEFINITIONS TARGET_DC BUILD_DATE=20000529
              HOST mvc2_port mvc2_lib mvc2_dc)
 target_sources(mvc2_dc PRIVATE ${PORT}/dc/dc_image.c)
@@ -588,7 +655,7 @@ add_library(mvc2_chdr STATIC ${CHDR_SOURCES} ${CHDR}/deps/lzma-26.02/src/LzmaDec
 target_compile_definitions(mvc2_chdr PRIVATE MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME
                            WANT_RAW_DATA_SECTOR=0 WANT_SUBCODE=0 VERIFY_BLOCK_CRC=0 LOWRAM_TARGET=0)
 target_compile_options(mvc2_chdr PRIVATE -O2 -w ${HOST_ABI} ${HOST_FLOAT})
-if(MVC2_NETPLAY AND NOT NINTENDO_3DS AND NOT PSP)
+if(MVC2_NETPLAY AND NOT PSP)
     enable_language(CXX)
     set(GEKKO ${PORT}/ext/gekkonet)
     file(GLOB GEKKO_SOURCES ${GEKKO}/src/*.cpp)
@@ -605,7 +672,7 @@ if(MVC2_NETPLAY AND NOT NINTENDO_3DS AND NOT PSP)
     if(WIN32)
         target_link_libraries(mvc2_gekkonet PUBLIC ws2_32 iphlpapi)
     endif()
-    if(NOT MVC2_MISTER)
+    if(NOT MVC2_MISTER AND NOT NINTENDO_3DS)
         # the relay a host may go through (port/relay), for a server of anyone's
         add_executable(mvc2-relay ${PORT}/relay/mvc2_relay.c)
         target_include_directories(mvc2-relay PRIVATE ${PORT}/net ${GEKKO}/include)
@@ -615,6 +682,19 @@ if(MVC2_NETPLAY AND NOT NINTENDO_3DS AND NOT PSP)
             target_link_libraries(mvc2-relay PRIVATE ws2_32)
         endif()
     endif()
+    # port/net/test_net_delay.c, built when asked: two sessions on a made-up clock, so GekkoNet again, on that clock
+    add_library(test_net_gekkonet STATIC EXCLUDE_FROM_ALL ${GEKKO_SOURCES})
+    target_compile_features(test_net_gekkonet PRIVATE cxx_std_20)
+    target_include_directories(test_net_gekkonet PUBLIC ${GEKKO}/include
+                               PRIVATE ${GEKKO}/include/private ${GEKKO}/thirdparty)
+    target_compile_definitions(test_net_gekkonet PUBLIC GEKKONET_STATIC GEKKONET_NO_ASIO PRIVATE NDEBUG)
+    target_compile_options(test_net_gekkonet PRIVATE -O2 -w -include ${PORT}/net/test_net_clock.h)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 11)
+        target_compile_options(test_net_gekkonet PRIVATE -include ${PORT}/net/bit_cast.h)
+    endif()
+    add_executable(test_net_delay EXCLUDE_FROM_ALL ${PORT}/net/test_net_delay.c)
+    target_compile_options(test_net_delay PRIVATE -O2 -Wall)
+    target_link_libraries(test_net_delay PRIVATE test_net_gekkonet $<$<NOT:$<BOOL:${WIN32}>>:m>)
 else()
     set(MVC2_NETPLAY OFF)
 endif()
@@ -661,6 +741,7 @@ function(mvc2_executable TARGET)
     if(MVC2_PGO_LINK)
         target_link_options(${TARGET} PRIVATE ${MVC2_PGO_LINK})
     endif()
+    target_link_options(${TARGET} PRIVATE ${MTRACE_LINK})
     target_include_directories(${TARGET} PRIVATE ${PORT}/include ${PORT}/render ${PORT}/snd)
     target_compile_definitions(${TARGET} PRIVATE ${DEFS})
     if(MVC2_OSC)
@@ -673,12 +754,17 @@ function(mvc2_executable TARGET)
     endif()
     if("dc" IN_LIST ARGN)
         target_link_libraries(${TARGET} PRIVATE mvc2_chdr)
+        if(MVC2_DC_HOLD AND MVC2_MISTER)
+            target_link_options(${TARGET} PRIVATE -Wl,--wrap=chd_read)    # a CHD's hunks kept (disc_hold.c)
+        endif()
     endif()
     if(MVC2_NETPLAY)
         set(NET_SOURCES ${PORT}/net/net_play.c ${PORT}/net/net_udp.c ${PORT}/net/net_code.c ${PORT}/net/net_relay.c
             ${PORT}/ext/monocypher/monocypher.c)
         if(MVC2_MISTER)
             target_sources(${TARGET} PRIVATE ${PORT}/mister/mister_net.c ${NET_SOURCES})
+        elseif(NINTENDO_3DS)
+            target_sources(${TARGET} PRIVATE ${PORT}/ctr/ctr_net.c ${PORT}/ctr/ctr_netmenu.c ${NET_SOURCES})
         else()
             target_sources(${TARGET} PRIVATE ${PORT}/sdl/netplay.c ${PORT}/sdl/netmenu_sdl.c ${NET_SOURCES})
         endif()
@@ -736,7 +822,7 @@ function(mvc2_executable TARGET)
             COMMENT "Assembling the 3DS renderer's shader")
         target_sources(${TARGET} PRIVATE ${SHADERS}/ctr_render_shbin.h)
         # the pictures (port/ctr/gfx), as LZ11-packed RGBA8 textures; the opaque background RGB565, as the bottom screen
-        foreach(art version left right options_bg native stretch switch controls unlock dip hires lores)
+        foreach(art version left right options_bg native stretch switch controls unlock dip hires lores netplay leave)
             set(format rgba8)
             if(art STREQUAL options_bg)
                 set(format rgb565)

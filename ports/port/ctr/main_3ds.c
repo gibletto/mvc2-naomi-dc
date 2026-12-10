@@ -24,6 +24,9 @@
 #include "snd.h"
 #include "aica.h"
 #include "prof.h"
+#ifdef MVC2_NETPLAY
+#include "net_play.h"
+#endif
 
 uint8_t* aica_sh4_ptr(uint32_t addr);       /* port/snd/aica.h */
 uint32_t aica_ram_size(void);
@@ -134,9 +137,19 @@ const HOST_INPUT* host_input(void) {
     return &input;
 }
 
-static int coin_req;
+/* a netplay session on */
+static int netting(void) {
+#ifdef MVC2_NETPLAY
+    return net_on();
+#else
+    return 0;
+#endif
+}
 
-/* MVC2_PRESS=n:key,..., as on the PC: player 1 holds the key for 5 frames from frame n; coin and switch happen at n */
+static int coin_req, net_req, leave_req;
+
+/* MVC2_PRESS=n:key,..., as on the PC: player 1 holds the key for 5 frames from frame n; coin and switch happen at n,
+   and netplay and leave (the bottom screen's NETPLAY and LEAVE) */
 static uint32_t pressed(void) {
     static const struct {
         const char* name;
@@ -145,14 +158,23 @@ static uint32_t pressed(void) {
         { "start", JVS_START }, { "up", JVS_UP }, { "down", JVS_DOWN }, { "left", JVS_LEFT }, { "right", JVS_RIGHT },
         { "b1", JVS_B1 }, { "b2", JVS_B2 }, { "b3", JVS_B3 }, { "b4", JVS_B4 }, { "b5", JVS_B5 }, { "b6", JVS_B6 },
     };
-    enum { MAX_PRESSES = 1024, SWITCH = 1u << 31, COIN = 1u << 30 };
+    enum { MAX_PRESSES = 1024, SWITCH = 1u << 31, COIN = 1u << 30, NET = 1u << 29, LEAVE = 1u << 28 };
+    static const struct {
+        const char* name;
+        uint32_t bit;
+        int* req;
+    } once[] = { { "switch", SWITCH, &switch_req }, { "coin", COIN, &coin_req }, { "netplay", NET, &net_req },
+                 { "leave", LEAVE, &leave_req } };
     static struct {
         unsigned at;
-        uint32_t bits;      /* a key's, or SWITCH or COIN */
+        uint32_t bits;      /* a key's, or one of once's */
     } list[MAX_PRESSES];
     static int n = -1;
+    static unsigned seen = ~0u;
     uint32_t bits = 0;
-    int k;
+    int k, again = presented == seen && netting();     /* netplay's turns waiting for the other side read again */
+    size_t o;
+    seen = presented;
     if (n < 0) {        /* read once: a test's list runs to hundreds of presses */
         const char* p = getenv("MVC2_PRESS");
         n = 0;
@@ -162,7 +184,12 @@ static uint32_t pressed(void) {
             size_t i;
             if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2) {
                 list[n].at = at;
-                list[n].bits = strcmp(name, "switch") == 0 ? SWITCH : strcmp(name, "coin") == 0 ? COIN : 0;
+                list[n].bits = 0;
+                for (i = 0; i < sizeof once / sizeof once[0]; i++) {
+                    if (strcmp(name, once[i].name) == 0) {
+                        list[n].bits = once[i].bit;
+                    }
+                }
                 for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
                     if (strcmp(name, keys[i].name) == 0) {
                         list[n].bits = keys[i].bit;
@@ -175,9 +202,12 @@ static uint32_t pressed(void) {
         }
     }
     for (k = 0; k < n; k++) {
-        if (list[k].bits == SWITCH || list[k].bits == COIN) {
-            if (presented == list[k].at) {
-                *(list[k].bits == SWITCH ? &switch_req : &coin_req) = 1;
+        for (o = 0; o < sizeof once / sizeof once[0] && list[k].bits != once[o].bit; o++) {
+        }
+        if (o < sizeof once / sizeof once[0]) {
+            if (presented == list[k].at && !again) {
+                *once[o].req = 1;
+                list[k].bits = 0;       /* once: a restart's turns before its first frame read again */
             }
         } else if (presented >= list[k].at && presented < list[k].at + 5) {
             bits |= list[k].bits;
@@ -426,6 +456,24 @@ static void save_bmp(const char* name, const uint32_t* px, int w, int h) {
         fwrite(px + y * w, 4, (size_t)w, f);
     }
     fclose(f);
+}
+
+/* the bottom screen as drawn, saved as name (tests) */
+void ctr_shot_bottom(const char* name) {
+    const u16* fb = (const u16*)gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL);
+    uint32_t* px = malloc(320 * 240 * sizeof *px);
+    int x, y;
+    if (px == NULL) {
+        return;
+    }
+    for (y = 0; y < 240; y++) {
+        for (x = 0; x < 320; x++) {
+            u32 v = fb[x * 240 + 239 - y];
+            px[y * 320 + x] = (v >> 11) * 255 / 31 << 16 | (v >> 5 & 63) * 255 / 63 << 8 | (v & 31) * 255 / 31;
+        }
+    }
+    save_bmp(name, px, 320, 240);
+    free(px);
 }
 
 #ifdef CTR_SOFT
@@ -683,7 +731,8 @@ static void decide_next(uint64_t t0) {
     t_end = now;
 }
 
-/* shot_n.bmp, and with MVC2_SOFT_SHOT in a CTR_SOFT build rd_soft's soft_n.bmp */
+/* shot_n.bmp, and with MVC2_SOFT_SHOT in a CTR_SOFT build rd_soft's soft_n.bmp; with MVC2_SHOT_BOTTOM the bottom
+   screen's too, bottom_n.bmp */
 void host_present(void) {
     char name[32];
     int shot;
@@ -713,12 +762,22 @@ void host_present(void) {
     } else
 #endif
     {
+#ifdef MVC2_NETPLAY
+        net_poll();     /* the other side's packets on either side of the frame's wait for the vertical blank */
+#endif
         ctr_render_frame();
+#ifdef MVC2_NETPLAY
+        net_poll();
+#endif
         /* MVC2_SHOT_SCREEN=1: the top screen's 400x240 (800x240 wide), as the display transfer makes it */
         int screen = getenv("MVC2_SHOT_SCREEN") != NULL && strcmp(getenv("MVC2_SHOT_SCREEN"), "0") != 0;
         if (shot && get_frame() && ctr_render_read(frame, screen)) {
             snprintf(name, sizeof name, "shot_%u.bmp", presented);
             save_bmp(name, frame, screen ? ctr_render_top_w() : RD_WIDTH, screen ? 240 : RD_HEIGHT);
+        }
+        if (shot && getenv("MVC2_SHOT_BOTTOM") != NULL) {
+            snprintf(name, sizeof name, "bottom_%u.bmp", presented);
+            ctr_shot_bottom(name);
         }
     }
     rd_begin_frame();
@@ -928,7 +987,7 @@ void ctr_hung(const char* text, int cpu_too) {
    bottom's text flushed with them */
 /* a switch or restart puts the layers' data back as it began: what this front end set in them, kept through it */
 static void restarting(int after) {
-    static uint32_t cache_bytes;
+    static uint32_t cache_bytes, ram_size;
 #ifdef MVC2_PROF
     static void (*perf)(int at);
 #endif
@@ -937,11 +996,13 @@ static void restarting(int after) {
     }
     if (!after) {
         cache_bytes = naomi_rom_cache_bytes;
+        ram_size = host_ram_size;
 #ifdef MVC2_PROF
         perf = aica_perf;
 #endif
     } else {
         naomi_rom_cache_bytes = cache_bytes;
+        host_ram_size = ram_size;     /* the Dreamcast's 16 MB alone, when that is all that was mapped */
 #ifdef MVC2_PROF
         aica_perf = perf;
 #endif
@@ -970,6 +1031,58 @@ static void clear_top(void) {
     }
 }
 
+#ifdef MVC2_NETPLAY
+/* the game stopped and started again, for the session the page chose or alone (as at a restart): 0 when it can't */
+static int start_again(void) {
+    if (!start_game() || ctr_rom_error != NULL) {
+        return 0;
+    }
+    rd_begin_frame();
+    ctr_options_show();
+    return 1;
+}
+
+/* the Netplay page (said: why the last session ended or couldn't start, shown first). While it chooses a session,
+   the game is stopped, the other side looked for, and the game started again for the session or, when it doesn't
+   start, alone and back on the page. 0 when the game couldn't start again */
+static int net_page(const char* said) {
+    ctr_audio_idle();
+    while (ctr_netmenu(said)) {
+        int on;
+        if ((said = ctr_net_unable()) != NULL) {
+            continue;
+        }
+        host_restart();
+        on = ctr_net_chosen();
+        if (!start_again()) {
+            return 0;
+        }
+        if (on) {
+            return 1;
+        }
+        said = ctr_net_why();
+    }
+    ctr_options_show();
+    return 1;
+}
+
+/* a session over, or left (LEAVE): logged and let go, and the game started again alone, the page saying why it
+   ended. 0 to end the program: the game couldn't start again, or a test run without MVC2_NET_MENU, which ends with
+   its session */
+static int net_ended(int test_run, int left) {
+    if (test_run && !left && !ctr_netmenu_scripted()) {
+        return 0;
+    }
+    ctr_audio_idle();
+    ctr_net_end();
+    host_restart();
+    if (!start_again()) {
+        return 0;
+    }
+    return left || net_page(ctr_net_why());
+}
+#endif
+
 int ctr_vram_writable;
 
 /* whether the CPU may write VRAM: the CIA maps it so (its .rsf), the Homebrew Launcher's 3dsx process only to be
@@ -989,6 +1102,9 @@ int main(int argc, char** argv) {
     long frames_left;
     bool n3ds = false;
     int vram_fb;
+#ifdef MVC2_NETPLAY
+    int net_failed;
+#endif
     const char* serial_why;
     char* args[3] = { argc > 0 ? argv[0] : "mvc2", NULL, NULL };
 
@@ -1060,9 +1176,6 @@ int main(int argc, char** argv) {
     prof_start();       /* before the ROM cache is sized */
     ctr_xmtr_bench();
 #endif
-    if (getenv("MVC2_SHOT") != NULL) {
-        get_frame();    /* before the ROM cache */
-    }
 #ifdef OLD_3DS_TEST
     serial_why = "serial: the Old 3DS test build";
 #else
@@ -1083,6 +1196,9 @@ int main(int argc, char** argv) {
 #endif
         ctr_rom_start();
         host_log("ROM cache %lu KB", (unsigned long)(naomi_rom_cache_bytes >> 10));
+    }
+    if (getenv("MVC2_SHOT") != NULL) {
+        get_frame();    /* from what the cache leaves, so that a test's cache is a player's */
     }
     /* the second frame for the lists on core 1 out of the reserve, the ROM cache as it is */
     if (serial_why != NULL && getenv("MVC2_LISTS_CORE1") != NULL && strcmp(getenv("MVC2_LISTS_CORE1"), "0") != 0 &&
@@ -1122,6 +1238,22 @@ int main(int argc, char** argv) {
             host_log("VRAM: %lu KB left with the render target", (unsigned long)vramSpaceFree() >> 10);
         }
     }
+#ifdef MVC2_NETPLAY
+    /* the other side found and its settings agreed before the game starts: the host's game is played. If it isn't,
+       the game plays alone and the Netplay page says why (a test run without MVC2_NET_MENU ends there) */
+    net_failed = !ctr_net_start();
+    if (net_failed && frames_left >= 0 && !ctr_netmenu_scripted()) {
+        ctr_ending = 1;
+        host_log("exit after %u frames", presented);
+        if (render_on) {
+            ctr_render_exit();
+            render_on = 0;
+        }
+        ctr_log_flush();
+        gfxExit();
+        return 0;
+    }
+#endif
     rec_open();
     host_keep_start();
     host_restart_hook = restarting;
@@ -1138,6 +1270,11 @@ int main(int argc, char** argv) {
         }
     }
     ctr_options_show();
+#ifdef MVC2_NETPLAY
+    if (net_failed && !net_page(ctr_net_why())) {
+        return fail(ctr_rom_error != NULL ? ctr_rom_error : "The game could not start: see " HOME "/" CTR_LOG ".");
+    }
+#endif
 #ifdef MVC2_PROF
     /* inside PZ_GAME, which runs from one present's end to the next's start */
     uint32_t t_loop = prof_now();
@@ -1157,6 +1294,12 @@ int main(int argc, char** argv) {
         case OPT_RESTART:
             restart_req = 1;
             break;
+        case OPT_NET:
+            net_req = 1;
+            break;
+        case OPT_LEAVE:
+            leave_req = 1;
+            break;
         }
         read_input();
         rec_frame();
@@ -1165,6 +1308,9 @@ int main(int argc, char** argv) {
             ctr_audio_dump();
         }
         LOOP_ZONE(PZ_GAME_INPUT);
+        if (netting()) {
+            switch_req = restart_req = 0;   /* either would stop this side's game */
+        }
         if (switch_req || restart_req) {
             ctr_audio_idle();
             if (switch_req ? !switch_game() : (host_restart(), !start_game())) {
@@ -1177,9 +1323,37 @@ int main(int argc, char** argv) {
             rd_begin_frame();
             ctr_options_show();
         }
-        state_test_before(&input, 0);
-        naomi_run_frame();
-        state_test_after(&input);
+#ifdef MVC2_NETPLAY
+        if (leave_req && netting()) {
+            leave_req = 0;
+            if (!net_ended(frames_left >= 0, 1)) {
+                break;
+            }
+            continue;
+        }
+        if (net_req && !netting()) {
+            net_req = 0;
+            if (!net_page(NULL)) {
+                break;
+            }
+            continue;
+        }
+        net_req = leave_req = 0;
+        if (netting()) {
+            /* a frame held, or the other side's input not in yet: the next turn */
+            if (!ctr_net_frame(&input, frames_left >= 0)) {
+                if (net_over() && !net_ended(frames_left >= 0, 0)) {
+                    break;
+                }
+                continue;
+            }
+        } else
+#endif
+        {
+            state_test_before(&input, 0);
+            naomi_run_frame();
+            state_test_after(&input);
+        }
         if (ctr_alloc_error != NULL) {
             ctr_log_flush();
             fail(ctr_alloc_error);                      /* not ctr_stop: the sound's thread may be the one waiting */
@@ -1191,6 +1365,11 @@ int main(int argc, char** argv) {
         if (frames_left > 0 && --frames_left == 0) {
             break;
         }
+#ifdef MVC2_NETPLAY
+        if (netting() && net_over() && !net_ended(frames_left >= 0, 0)) {
+            break;
+        }
+#endif
     }
     ctr_ending = 1;
     exit_tick = svcGetSystemTick();
@@ -1206,6 +1385,11 @@ int main(int argc, char** argv) {
     exit_step("the sound stopped");
     ctr_save_flush();
     exit_step("the saves written");
+#ifdef MVC2_NETPLAY
+    if (netting()) {
+        ctr_net_end();
+    }
+#endif
 #ifdef MVC2_PROF
     prof_stop();
 #endif

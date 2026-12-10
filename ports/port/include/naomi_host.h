@@ -43,7 +43,7 @@ typedef struct {
     char* bss_end;
 } HOST_SPAN;
 
-/* a fight as the game holds it, copied by the running program (port/game/fight.c) for the OSC output */
+/* a fight as the game holds it, copied by the running program (port/game/fight.c) for the OSC output and netplay */
 enum { HOST_SCENE_BOOT, HOST_SCENE_ATTRACT, HOST_SCENE_DEMO, HOST_SCENE_SELECT, HOST_SCENE_VERSUS, HOST_SCENE_FIGHT,
        HOST_SCENE_RESULT, HOST_SCENE_CONTINUE, HOST_SCENE_ENDING, HOST_SCENE_OVER, HOST_SCENE_MENU };
 typedef struct {
@@ -82,7 +82,7 @@ typedef struct {
     void (*main)(void);
     const HOST_RELOC* reloc;
     HOST_SPAN span;
-    void (*fight)(HOST_FIGHT* f);   /* the fight's state (port/game/fight.c), or NULL in a build without OSC */
+    void (*fight)(HOST_FIGHT* f);   /* the fight's state (port/game/fight.c), or NULL in a build without OSC or netplay */
 } HOST_PROGRAM;
 
 extern const HOST_PROGRAM arc_program;
@@ -140,6 +140,8 @@ extern void (*host_crumb)(const char* what);
 void host_divzero_install(void);    /* a division by zero gives 0, as SHC's code did */
 struct tm;
 void host_clock(struct tm* tm);
+extern uint32_t host_frame_us;      /* netplay: each frame's length for the game's timers, at the rate both agreed
+                                       (0, alone: the sound's, which a front may measure from its display) */
 /* netplay: the clock both sides read (seconds from 1970, UTC), and the saves they play with (the host's: NULL
    for none, so the game's defaults), none written */
 extern long long host_shared_clock;

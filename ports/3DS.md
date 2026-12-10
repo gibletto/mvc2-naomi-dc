@@ -1,19 +1,19 @@
 # Marvel vs. Capcom 2 on the 3DS
 
-Both versions run at full speed, 60 fps, on every 3DS and 2DS, the original models too. A few screen changes
-(the title, the select screen, the load before a fight) still pause for a moment while they read the SD card.
+The arcade game and the Dreamcast version, on every 3DS and 2DS, the original models too. Both run at full speed,
+60 fps. A New 3DS also gets its faster CPU turned on. A few screen changes (the title, the select screen, the load
+before a fight) still pause for a moment while they read the SD card.
 
-The arcade game and the Dreamcast version, built for the original 3DS and 2DS (a New 3DS also gets its faster
-CPU). No game data comes with it: you need the MAME `mvsc2` set, the Dreamcast USA disc, or both.
+No game data comes with it. You need the MAME `mvsc2` set, the Dreamcast USA disc, or both.
 
 ## Installing
 
-Copy the zip's `sd` folder to the root of the SD card, then install `mvc2.cia` with FBI, or start
-`mvc2.3dsx` from the Homebrew Launcher. On an Old 3DS or 2DS use the CIA: the 3dsx has only the memory for the
-Dreamcast version there.
+Copy the zip's `sd` folder to the root of the SD card. Then either install `mvc2.cia` with FBI, or start `mvc2.3dsx`
+from the Homebrew Launcher. On an Old 3DS or 2DS, use the CIA: the 3dsx only has enough memory for the Dreamcast
+version there.
 
-Or install the latest release's CIA straight from FBI: Remote Install, Scan QR Code, and scan this. Then make
-the folders below for the game's data.
+Or install the latest CIA straight from FBI: Remote Install, Scan QR Code, and scan this. Then make the folders below
+for the game's data.
 
 ![FBI QR code for the latest mvc2.cia](port/ctr/cia/install-qr.png)
 
@@ -30,8 +30,8 @@ Sound needs the usual `sdmc:/3ds/dspfirm.cdc`.
         mvc2.cfg        settings
         mvc2.log        the last run's log (mvc2_o3ds.log for the Old 3DS test build)
 
-The first start unpacks the ROM set into one file, `roms/mvsc2/mvsc2.bin` (136 MB); the zip or the set's other
-files can be deleted after.
+The first start unpacks the ROM set into one file, `roms/mvsc2/mvsc2.bin` (136 MB). You can delete the zip or the
+set's other files after.
 
 For the Dreamcast, put any one of these in `disc/`:
 
@@ -43,12 +43,12 @@ For the Dreamcast, put any one of these in `disc/`:
 | track 3 alone, raw or as an ISO        | `Marvel vs. Capcom 2 (USA) (Track 3).bin`, `mvc2.iso`   |
 | the files already extracted            | `1ST_READ.BIN` and the rest                             |
 
-The first start unpacks an image's files into `disc/` (210 MB, with a progress bar on the bottom screen).
-That happens once, and the image can be deleted after; don't turn the 3DS off while it runs, though if it is,
-the next start unpacks it again. Leave room on the SD card for both the image and the files while it unpacks.
+The first start unpacks an image's files into `disc/` (210 MB, with a progress bar on the bottom screen). It only
+happens once, and you can delete the image after. Leave room on the SD card for both the image and the files while
+it unpacks. Don't turn the 3DS off while it runs; if you do, the next start just unpacks it again.
 
-With both versions there it asks which to play (touch NAOMI or Dreamcast, or choose with left, right and A) and
-keeps the answer in `mvc2.cfg` as `mode =`.
+If both versions are there, it asks which to play (touch NAOMI or Dreamcast, or pick with left, right and A) and
+saves your answer in `mvc2.cfg` as `mode =`.
 
 ## Controls
 
@@ -66,23 +66,71 @@ keeps the answer in `mvc2.cfg` as `mode =`.
 
 On the Dreamcast, Y X L B A R are its X Y L A B R.
 
-The bottom screen's DIP button (the arcade only) opens the arcade's test menu: its game data, and its
-settings (difficulty, damage, timer, continue, game speed and the rest) with free play added. The D-pad
-chooses, A sets and B goes back; SAVE & EXIT keeps them, and the game starts again with them on leaving.
+The bottom screen's DIP button (arcade only) opens the arcade's test menu: game data and settings (difficulty,
+damage, timer, continue, game speed and so on), plus free play. The D-pad picks, A sets and B goes back. SAVE & EXIT
+keeps them, and the game restarts with them.
 
 ## Settings
 
-`mvc2.cfg` has one `key = value` a line:
+`mvc2.cfg` has one `key = value` per line:
 
-- `scale = stretch` fills the top screen (the default is 1:1, 320 by 240, between Marvel and Capcom pillars).
-- `wide = on` uses all 800 of the top screen's columns, the game's 640 one to one with only its rows halved; on by
-  default on a New 3DS or New 2DS XL, `wide = off` for 400. The original 2DS has no wide mode. The bottom screen's
-  HI RES and LO RES button switches it.
+- `scale = stretch` fills the top screen. The default is 1:1, 320 by 240, between Marvel and Capcom pillars.
+- `wide = on` uses all 800 columns of the top screen: the game's 640 columns one to one, with only the rows halved.
+  It's on by default on a New 3DS or New 2DS XL; `wide = off` goes back to 400. The original 2DS has no wide mode.
+  The bottom screen's HI RES / LO RES button switches it.
 - `pillars = off` leaves the sides black.
-- `render = exact` draws at 640 by 480 and halves it: sharper, slower.
-- `freeplay = on` plays the arcade without coins (the DIP menu sets it).
+- `render = exact` draws at 640 by 480 and halves it: sharper, but slower.
+- `volume = 0` to `100`: the game's volume, under the console's own slider (100, the default, is the arcade's
+  own level).
+- `freeplay = on` plays the arcade without coins (the DIP menu sets this too).
 - `arcade =` and `dc =` set other data folders.
+
+## Netplay
+
+Two players over a LAN or the internet, against another 3DS, a PC, Linux or a MiSTer. Both need the same release and
+the same game data, and play the host's version (arcade or Dreamcast).
+
+It needs a New 3DS or New 2DS XL. An Old 3DS or 2DS falls too far behind, so there the page says so instead of
+starting.
+
+The 3DS only plays delay-based: each frame waits for the other side's input, and nothing is replayed (rollback costs
+more than a frame here). If the other side is set to rollback, both sides play delay-based.
+
+It's for friendly games, not tournaments. The 3DS's Wi-Fi adds latency and jitter that a wired PC or MiSTer doesn't
+have, so the delay is often a frame or two longer. The 3DS screen runs at a fixed 59.83 Hz. Against a slower side (a
+MiSTer at the arcade's 59.01 Hz) it shows about one frame in 73 twice, evenly, with one extra frame of delay to cover
+them. Against a PC, which matches the 3DS's rate, it repeats none. It never skips a frame.
+
+The bottom screen's NETPLAY button opens the Netplay page and pauses the game:
+
+- **Host on port 7000** hosts on that UDP port (`net_port`).
+- **Join on this network** joins the first host on your network.
+- **Join by code or IP** asks for the host's code (like `600010-302N4H-MASW94`) or `IP:PORT` on the keyboard. The
+  last one you joined is saved in `mvc2.cfg` as `net_last =` and offered again.
+- **Delay** sets the frames of input delay (left and right). auto (the default) sets it from the ping; 0 to 10 sets it
+  yourself. The longer of the two sides' delays is used. It's saved as `net_delay =`.
+- **Back** (or B) goes back to the game.
+
+Touch a row, or pick it with up, down and A. A session restarts the game for the match.
+
+While connecting, the bottom screen says what's going on. A host shows this 3DS's address and port, and once a STUN
+server answers, its code to send the other player. A joiner shows its own code (in case the host asks for it) and
+the ping. It also tells you when a game or player on your network is on another version. CANCEL (or B) gives up and
+goes back to the page, with the game restarted on its own.
+
+During the match the bottom screen shows the player, ping and delay. The version, controls, DIP and unlock buttons
+are hidden, and SELECT+START does nothing. LEAVE leaves the match and keeps playing alone; SELECT+B quits. If the
+other side leaves, the connection drops or the two games go out of step, the match stops, the game restarts on its
+own, and the Netplay page says why, so you can try again or go back.
+
+A session can also start with the game, set in `mvc2.cfg`:
+
+- `net_host = 7000` hosts on that UDP port.
+- `net_join = lan` joins the first host on your network. `net_join =` a host's code or `IP:PORT` joins that host.
+- `net_delay`, as above.
+- `net_port`, `net_stun`, `net_relay`, `net_open` and `net_peer` work like on the PC (see Netplay in PLAYING.md).
 
 ## Building it
 
-See the 3DS section of `ports/README.md` in the source. The Old 3DS test build runs on a New 3DS as an Old 3DS does.
+See the 3DS section of `ports/README.md` in the source. The Old 3DS test build runs on a New 3DS the way an Old 3DS
+would.

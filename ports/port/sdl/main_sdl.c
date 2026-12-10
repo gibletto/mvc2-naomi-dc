@@ -53,6 +53,7 @@ static SDL_Texture* screen;
 #ifdef MVC2_SDL3
 static SDL_GPUDevice* gpu;
 static SDL_Texture* gpu_screen;
+static SDL_Texture* layer;          /* F1's and the pause's, over the GPU's own frame: 640 by 480, see-through */
 static int glr;             /* the OpenGL renderer (gl_sdl.c), where SDL_GPU has neither Vulkan nor Direct3D 12 */
 #define gl_uploads() (glr ? rd_gl1_stats.uploads : 0)
 #define gl_upload_kb() (glr ? rd_gl1_stats.upload_bytes >> 10 : 0)
@@ -71,10 +72,11 @@ const HOST_INPUT* host_input(void) {
 static unsigned presented;
 static int switch_req;      /* F9 */
 static int coin_req;
+static int pause_req;       /* MVC2_PRESS's pause: a test's own, the pause kept MVC2_PAUSE_TURNS (60) turns */
 static int test_run;        /* MVC2_FRAMES: the press list is the only input */
 static int console_read = 1;    /* stderr outlives the game: a file, a pipe or the terminal it was started from */
 
-/* MVC2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin and switch
+/* MVC2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin, switch and pause
    happen at n */
 static uint32_t pressed(int side) {
     static const struct {
@@ -84,33 +86,86 @@ static uint32_t pressed(int side) {
         { "start", JVS_START }, { "up", JVS_UP }, { "down", JVS_DOWN }, { "left", JVS_LEFT }, { "right", JVS_RIGHT },
         { "b1", JVS_B1 }, { "b2", JVS_B2 }, { "b3", JVS_B3 }, { "b4", JVS_B4 }, { "b5", JVS_B5 }, { "b6", JVS_B6 },
     };
+    static unsigned coin_at = ~0u;      /* a coin is one turn's: netplay's turns waiting for the other side read again */
+    static unsigned pause_at = ~0u;
     const char* p = getenv("MVC2_PRESS");
     uint32_t bits = 0;
     while (p != NULL && *p != 0) {
-        char name[16];
+        char entry[32], name[16];
         unsigned at;
-        size_t i;
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "switch") == 0) {
-            switch_req = 1;
-        }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "coin") == 0) {
-            coin_req = 1;
-        }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented >= at && presented < at + 5) {
-            const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
-            for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-                if (strcmp(key, keys[i].name) == 0) {
-                    bits |= keys[i].bit;
+        size_t i, n = strcspn(p, ",");
+        /* an entry at a time: glibc's sscanf measures the whole string it's given, each call */
+        snprintf(entry, sizeof entry, "%.*s", (int)(n < sizeof entry ? n : sizeof entry - 1), p);
+        if (sscanf(entry, "%u:%15[a-z0-9]", &at, name) == 2) {
+            if (presented == at && strcmp(name, "switch") == 0) {
+                switch_req = 1;
+            }
+            if (presented == at && strcmp(name, "coin") == 0 && coin_at != at) {
+                coin_req = 1;
+                coin_at = at;
+            }
+            if (side == 0 && presented == at && strcmp(name, "pause") == 0 && pause_at != at) {
+                pause_req = 1;
+                pause_at = at;
+            }
+            if (presented >= at && presented < at + 5) {
+                const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
+                for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+                    if (strcmp(key, keys[i].name) == 0) {
+                        bits |= keys[i].bit;
+                    }
                 }
             }
         }
-        p = strchr(p, ',');
-        p = p != NULL ? p + 1 : NULL;
+        p = p[n] == ',' ? p + n + 1 : NULL;
     }
     return bits;
 }
 
 static int hunting, hunt_done;
+
+/* P (when no control has it) or Pause: the game stops on its frame, PAUSED on it, its sound held. No game frame runs
+   until it ends. Not in netplay, or while a replay plays */
+static int paused, pause_turns;
+
+static void pause_ask(void) {
+#ifdef MVC2_NETPLAY
+    if (net_on()) {
+        host_log("pause: not now: netplay");
+        return;
+    }
+#endif
+    if (hunting) {
+        host_log("pause: not now: a replay plays");
+        return;
+    }
+    paused = !paused;
+    pause_turns = 0;
+    host_log(paused ? "pause: at frame %u" : "pause: on again at frame %u", presented);
+}
+
+static int pause_key(const SDL_Event* e) {
+    int pl, a, k;
+    if (e->type != SDL_EVENT_KEY_DOWN || e->key.repeat) {
+        return 0;
+    }
+    if (key_scancode(e) == SDL_SCANCODE_PAUSE) {
+        return 1;
+    }
+    if (key_scancode(e) != SDL_SCANCODE_P) {
+        return 0;
+    }
+    for (pl = 0; pl < 2; pl++) {
+        for (a = 0; a < ACTIONS; a++) {
+            for (k = 0; k < MAX_BINDINGS && bindings[pl][a][k].type != BIND_NONE; k++) {
+                if (bindings[pl][a][k].type == BIND_KEY && bindings[pl][a][k].code == SDL_SCANCODE_P) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
 
 static void read_input(void) {
     if (hunting) {
@@ -771,24 +826,34 @@ static void shot_window(const SDL_FRect* r) {
 }
 #endif
 
-static void show(SDL_Texture* t) {
+/* t, and over (a 640 by 480 layer, or NULL) on top of it in the same place */
+static void show_over(SDL_Texture* t, SDL_Texture* over) {
 #ifdef MVC2_SDL3
     SDL_FRect r = { 0, 0, 0, 0 };
 #endif
     SDL_RenderClear(renderer);
 #ifdef MVC2_SDL3
-    if (gpu && gpu_one_to_one && t != NULL) {
+    /* the GPU's frame drawn at the window's size, pixel for pixel; the 640 by 480 screens (the test menu) scaled as
+       ever */
+    if (gpu && gpu_one_to_one && t != NULL && t != screen) {
         int ow, oh;
         SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
         SDL_GetRenderOutputSize(renderer, &ow, &oh);
         r.w = (float)t->w, r.h = (float)t->h, r.x = (float)((ow - t->w) / 2), r.y = (float)((oh - t->h) / 2);
         SDL_RenderTexture(renderer, t, NULL, &r);
+        if (over != NULL) {
+            SDL_RenderTexture(renderer, over, NULL, &r);
+        }
         set_scaling();
     } else {
         SDL_GetRenderLogicalPresentationRect(renderer, &r);
         SDL_RenderTexture(renderer, t, NULL, NULL);
+        if (over != NULL) {
+            SDL_RenderTexture(renderer, over, NULL, NULL);
+        }
     }
 #else
+    (void)over;
     SDL_RenderTexture(renderer, t, NULL, NULL);
 #endif
     if (times_on && times_tex != NULL) {
@@ -808,6 +873,10 @@ static void show(SDL_Texture* t) {
 #ifdef MVC2_SDL3
     watch_vsync();
 #endif
+}
+
+static void show(SDL_Texture* t) {
+    show_over(t, NULL);
 }
 
 static Uint64 fl_draw;     /* MVC2_FRAMELOG */
@@ -981,6 +1050,11 @@ static int make_renderer(int want) {
     SDL_SetTextureBlendMode(screen, SDL_BLENDMODE_NONE);
 #ifdef MVC2_SDL3
     SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST);     /* SDL3's default is linear */
+    layer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, RD_WIDTH, RD_HEIGHT);
+    if (layer != NULL) {
+        SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(layer, SDL_SCALEMODE_NEAREST);
+    }
 #endif
     set_scaling();
     return screen != NULL;
@@ -997,7 +1071,7 @@ int renderer_kind(void) {
 /* the renderer closed, with what it holds */
 static void close_renderer(void) {
 #ifdef MVC2_SDL3
-    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen };
+    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen, &layer };
     size_t i;
     for (i = 0; i < sizeof own / sizeof own[0]; i++) {
         if (*own[i] != NULL) {
@@ -1351,13 +1425,36 @@ static void present_test(void) {
     show(screen);
 }
 
-static void present_menu(void) {
+/* F1's screen or the pause's (draw), over the frame the game stopped on: with the GPU, as a layer over its own frame
+   as it was shown, so that stays sharp; else over the frame read back at 640 by 480 */
+static void present_over(void (*draw)(uint32_t* frame, int w, int h)) {
     static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+#ifdef MVC2_SDL3
+    if (gpu && gpu_screen != NULL && layer != NULL) {
+        int i;
+        memset(shown, 0, sizeof shown);
+        draw(shown, RD_WIDTH, RD_HEIGHT);
+        for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
+            shown[i] = shown[i] == 0xFF000000u ? 0xC0000000u : shown[i];    /* darkened from clear: a quarter shows */
+        }
+        SDL_UpdateTexture(layer, NULL, shown, RD_WIDTH * 4);
+        show_over(gpu_screen, layer);
+        return;
+    }
+#endif
     read_frame();
     memcpy(shown, frame, sizeof shown);
-    menu_draw(shown, RD_WIDTH, RD_HEIGHT);
+    draw(shown, RD_WIDTH, RD_HEIGHT);
     SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
     show(screen);
+}
+
+static void present_menu(void) {
+    present_over(menu_draw);
+}
+
+static void present_paused(void) {
+    present_over(menu_paused);
 }
 
 /* broken at spaces into lines of cols characters; the y below it */
@@ -1581,6 +1678,10 @@ int main(int argc, char** argv) {
                 continue;
             }
 #endif
+            if (!menu_active() && pause_key(&e)) {
+                pause_ask();
+                continue;
+            }
             if (e.type == SDL_EVENT_KEY_DOWN && key_scancode(&e) == SDL_SCANCODE_F2 && !e.key.repeat &&
                 !menu_active() && strstr(game_title(), "Dreamcast") == NULL) {
                 test_mode_open("ENTER", "ESC");
@@ -1610,9 +1711,20 @@ int main(int argc, char** argv) {
             present_test();
             continue;
         }
-        sdl_audio_turn(menu_active());
+        if (pause_req) {
+            pause_req = 0;
+            pause_ask();
+        }
+        if (paused && test_run && ++pause_turns > (getenv("MVC2_PAUSE_TURNS") ? atoi(getenv("MVC2_PAUSE_TURNS")) : 60)) {
+            pause_ask();
+        }
+        sdl_audio_turn(menu_active() || paused);
         if (menu_active()) {
             present_menu();
+            continue;
+        }
+        if (paused) {
+            present_paused();
             continue;
         }
         read_input();
@@ -1643,6 +1755,7 @@ int main(int argc, char** argv) {
                 net_debt -= 1;
                 net_held++;
                 pace();     /* a frame left out, as a front at a fixed rate does */
+                net_keep_presses(&input);
                 continue;
             }
             if (net_fixed && net_debt <= -1) {

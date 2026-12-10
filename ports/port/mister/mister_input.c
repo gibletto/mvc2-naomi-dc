@@ -208,8 +208,8 @@ static void read_dev(int i) {
     }
 }
 
-/* the wrapper's page (/dev/shm/mvc2-joy): the reference's MisterJoyShm, its own magic; the unpack's progress, and a
-   line for the player (the netplay's), for its OSD, where the page is that long */
+/* the wrapper's page (/dev/shm/mvc2-joy): the reference's MisterJoyShm, its own magic; the unpack's progress, a line
+   for the player (the netplay's), and the pause and the settings its OSD asks for, where the page is that long */
 #define JOY_MAGIC 0x3243564Du        /* "MVC2" */
 typedef struct {
     uint32_t magic, version;
@@ -221,10 +221,16 @@ typedef struct {
     char note[96];
     uint32_t net_state, net_ping;           /* MISTER_NET_*; ms, or ~0 unknown */
     char net_code[24];
+    uint32_t pause_asked, pause_state;      /* the OSD's Pause chosen, a count; MISTER_PAUSE_* */
+    uint32_t set_asked, set_taken, set_state;   /* a setting asked for (serial << 16 | which << 8 | value), the
+                                                   last serial taken; MISTER_SETS_* */
+    int8_t set_value[16];
 } JOY_SHM;
 
 static volatile JOY_SHM* joy;
-static int joy_tried, joy_unpack, joy_note, joy_net;
+static int joy_tried, joy_unpack, joy_note, joy_net, joy_osd;
+static uint32_t pause_seen, set_seen;
+static int pause_pressed;
 static uint32_t joy_last[2];
 
 static int joy_open(void) {
@@ -240,7 +246,8 @@ static int joy_open(void) {
     }
     joy_unpack = fstat(fd, &st) == 0 && st.st_size >= (off_t)offsetof(JOY_SHM, note_serial);
     joy_note = joy_unpack && st.st_size >= (off_t)offsetof(JOY_SHM, net_state);
-    joy_net = joy_unpack && st.st_size >= (off_t)sizeof *joy;
+    joy_net = joy_unpack && st.st_size >= (off_t)offsetof(JOY_SHM, pause_asked);
+    joy_osd = joy_unpack && st.st_size >= (off_t)sizeof *joy;
     joy = mmap(NULL, sizeof *joy, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     if (joy == MAP_FAILED || joy->magic != JOY_MAGIC || joy->version != 1) {
@@ -249,6 +256,10 @@ static int joy_open(void) {
         return 0;
     }
     host_log("input: the wrapper's pads, from %s", path);
+    if (joy_osd) {
+        pause_seen = joy->pause_asked;      /* asks from an earlier run are done with */
+        set_seen = joy->set_asked >> 16;
+    }
     return 1;
 }
 
@@ -293,7 +304,7 @@ void mister_unpacking(const char* name, uint32_t done_kb, uint32_t total_kb) {
     joy->unpack_kb_total = total_kb;
 }
 
-/* the core's order: right, left, down, up, LP, HP, A1, LK, HK, A2, Start, Coin, Test, Service */
+/* the core's order: right, left, down, up, LP, HP, A1, LK, HK, A2, Start, Coin, Test, Service, Pause */
 static void joy_read(HOST_INPUT* in) {
     static const uint32_t bits[] = { JVS_RIGHT, JVS_LEFT, JVS_DOWN, JVS_UP, JVS_B1, JVS_B2, JVS_B3, JVS_B4, JVS_B5,
                                      JVS_B6, JVS_START, 0, 0, JVS_SERVICE };
@@ -313,6 +324,7 @@ static void joy_read(HOST_INPUT* in) {
         }
         in->coin |= (m & ~joy_last[p]) >> 11 & 1;
         in->test |= m >> 12 & 1;
+        pause_pressed |= (m & ~joy_last[p]) >> 14 & 1;
         joy_last[p] = m;
     }
 }
@@ -353,4 +365,49 @@ void mister_input_read(HOST_INPUT* in) {
 
 int mister_input_quit(void) {
     return quit_req;
+}
+
+int mister_pause_asked(void) {
+    int n = pause_pressed;
+    pause_pressed = 0;
+    if (joy_open() && joy_osd) {
+        uint32_t asked = joy->pause_asked;
+        n += (int)(asked - pause_seen);
+        pause_seen = asked;
+    }
+    return n & 1;
+}
+
+void mister_pause_state(unsigned state) {
+    if (joy_open() && joy_osd && joy->pause_state != state) {
+        joy->pause_state = state;
+    }
+}
+
+int mister_setting_asked(int* which, int* value) {
+    uint32_t asked;
+    if (!joy_open() || !joy_osd) {
+        return 0;
+    }
+    asked = joy->set_asked;
+    if (asked >> 16 == set_seen) {
+        return 0;
+    }
+    set_seen = asked >> 16;
+    *which = (int)(asked >> 8 & 0xFF);
+    *value = (int8_t)(asked & 0xFF);
+    return 1;
+}
+
+void mister_settings_state(unsigned state, const int8_t* values, int count) {
+    int i;
+    if (!joy_open() || !joy_osd) {
+        return;
+    }
+    for (i = 0; i < count && i < (int)sizeof joy->set_value; i++) {
+        joy->set_value[i] = values[i];
+    }
+    joy->set_taken = set_seen;
+    __sync_synchronize();
+    joy->set_state = state;
 }

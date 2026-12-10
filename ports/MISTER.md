@@ -1,27 +1,30 @@
 # Marvel vs. Capcom 2 on the MiSTer
 
-The arcade game and the Dreamcast version, run on the DE10-Nano's ARM and drawn by the Pinedra GPU core. Pinedra
-GPU must be installed first (release 20261123 or later for full speed; it runs from 20261115); it is not part of this
-package, and no other core is needed.
+The arcade game and the Dreamcast version, running on the DE10-Nano's ARM and drawn by the Pinedra GPU core.
 
-- Pinedra GPU: [download and install it](https://www.patreon.com/pinedragpu/posts/pinedra-gpu-for-175129847) as its
-  author describes on [Patreon](https://www.patreon.com/pinedragpu).
+You need Pinedra GPU installed first: release 20261123 or later for full speed (it runs from 20261115). It's not
+part of this package, and you don't need any other core.
+
+- Pinedra GPU: [download and install it](https://www.patreon.com/pinedragpu/posts/pinedra-gpu-for-175129847) the way
+  its author describes on [Patreon](https://www.patreon.com/pinedragpu).
 
 ## Installing
 
-Copy `mvc2-mister-VERSION.tar.gz` and `mvc2_setup.sh` into `/media/fat/Scripts`, then run `mvc2_setup` from the
-MiSTer's Scripts menu. It says which Pinedra it found, puts the game's files in place, adds a `[MVC2 Pinedra]`
-section to MiSTer.ini (after keeping a dated copy of it, `MiSTer.ini.mvc2-DATE`) and says which game data it
-found. Run it again to update from a newer package; `mvc2_setup.sh --uninstall` removes it all except the game's
-data and saves.
+1. Copy `mvc2-mister-VERSION.tar.gz` and `mvc2_setup.sh` into `/media/fat/Scripts`.
+2. Run `mvc2_setup` from the MiSTer's Scripts menu.
 
-To update over the network instead, run `mvc2_update` from the Scripts menu: it downloads the latest release's
-package from GitHub over HTTPS, checks its SHA-256 and installs it the same way (or says the latest is installed
-already). Nothing is changed if the download fails.
-The menu entries load Pinedra's core, `pinedra/config/Pinedra Collection.rbf`; with a Pinedra from before release
-20261122, which called it Pinedra Config, they load that one, and after updating Pinedra, run `mvc2_setup` again.
+It tells you which Pinedra it found, puts the game's files in place, adds a `[MVC2 Pinedra]` section to MiSTer.ini
+(after saving a dated copy, `MiSTer.ini.mvc2-DATE`), and tells you which game data it found.
 
-Besides that section and the copy, it writes only these:
+- **Update from a newer package:** run `mvc2_setup` again.
+- **Update over the network:** run `mvc2_update` from the Scripts menu. It downloads the latest release from GitHub
+  over HTTPS, checks its SHA-256 and installs it (or says you're up to date). If the download fails, nothing changes.
+- **Uninstall:** `mvc2_setup.sh --uninstall` removes everything except your game data and saves.
+
+The menu entries load Pinedra's core, `pinedra/config/Pinedra Collection.rbf`. Pinedra releases before 20261122
+called it Pinedra Config, and the entries use that instead. After updating Pinedra, run `mvc2_setup` again.
+
+Besides the MiSTer.ini section and its copy, setup only writes these:
 
     /media/fat/MiSTer_MVC2                  the MiSTer main that starts the game on Pinedra's core
     /media/fat/_Other/MVC2 Arcade (Pinedra).mgl      the menu entries
@@ -32,31 +35,38 @@ Besides that section and the copy, it writes only these:
 
 ## The game's data
 
-No game data comes with it:
+No game data comes with it.
 
-- the arcade: MAME's `mvsc2.zip` in `games/mvc2/roms/mvsc2` (or its files, unzipped there). The first start
-  unpacks the zip into `mvsc2.bin` beside it (136 MB, with a bar on the OSD);
-- the Dreamcast: your own USA disc in `games/mvc2/disc`: a `.chd`, a `.gdi` with its tracks, a `.cue` with its
-  `.bin`s, an `.iso` of track 3, or its files (`1ST_READ.BIN` and the rest). An image is read as it is, with
-  nothing unpacked.
+- **Arcade:** MAME's `mvsc2.zip` in `games/mvc2/roms/mvsc2` (or its files, unzipped there). The first start unpacks
+  the zip into `mvsc2.bin` next to it (136 MB, with a progress bar on the OSD).
+- **Dreamcast:** your own USA disc in `games/mvc2/disc`: a `.chd`, a `.gdi` with its tracks, a `.cue` with its
+  `.bin`s, an `.iso` of track 3, or its files (`1ST_READ.BIN` and the rest). Images are read as they are, nothing
+  gets unpacked. As the game starts, it reads the disc's files into memory (177 MB) in the background so loads
+  don't wait on the card. That takes about 10 seconds from the SD card or a USB drive, or 40 from a CHD.
 
-They can be on a USB drive or a network share instead, in `games/mvc2/roms/mvsc2` and `games/mvc2/disc` there, and
-each is looked for on the USB drives, then the network shares, then the SD card, as MiSTer's cores look for their
-games. A zip is unpacked beside it, or onto the SD card when its drive is read-only or full. The game itself and its
-saves stay on the SD card. `MVC2_ROM=` and `MVC2_DC_DISC=` in `games/mvc2/env.txt` name another folder.
+The data can also go on a USB drive or a network share, in `games/mvc2/roms/mvsc2` and `games/mvc2/disc` there. It
+looks on USB drives first, then network shares, then the SD card, like MiSTer's cores do. A zip gets unpacked next
+to itself, or onto the SD card if its drive is read-only or full. The game itself and your saves stay on the SD
+card. To use another folder, set `MVC2_ROM=` or `MVC2_DC_DISC=` in `games/mvc2/env.txt`.
 
-In the menu, under _Other, "MVC2 Arcade (Pinedra)" starts the arcade game and "MVC2 Dreamcast (Pinedra)" the
-Dreamcast version. If what one needs is missing, it says so on the screen and goes back to the menu
+In the menu, under _Other, "MVC2 Arcade (Pinedra)" starts the arcade game and "MVC2 Dreamcast (Pinedra)" starts the
+Dreamcast version. If something's missing, it says so on screen and goes back to the menu
 (`games/mvc2/logs/last-run.log` has the details).
 
 ## Controls
 
-Set the buttons once in the OSD (System, Define joystick buttons), as for any core. It asks for the game's own
-buttons, in the game's order: LP, HP, A1 (light punch, heavy punch, assist 1), LK, HK, A2 (the kicks and assist 2),
-Coin, Start, Test and Service, then 2nd A1 and 2nd A2, a second button for each assist on an eight-button stick or
-pad (L2 and R2, say). Test opens the arcade's test menu (difficulty, timer, free play).
+Set up your buttons once in the OSD (System, Define joystick buttons), like for any core. It asks for the game's
+buttons in this order:
 
-A pad not set up yet plays as the cabinet, Y X L over B A R:
+- LP, HP, A1 (light punch, heavy punch, assist 1)
+- LK, HK, A2 (light kick, heavy kick, assist 2)
+- Coin, Start, Test, Service
+- 2nd A1, 2nd A2: a second button for each assist, for an eight-button stick or pad (L2 and R2, say)
+- Pause
+
+Test opens the arcade's test menu (difficulty, timer, free play).
+
+A pad that isn't set up yet plays like the cabinet, Y X L over B A R:
 
 | Button      |                     |
 |-------------|---------------------|
@@ -68,125 +78,173 @@ A pad not set up yet plays as the cabinet, Y X L over B A R:
 | Select      | coin                |
 | Start       | start               |
 
-Test, Service and the second assists are on no button until they are set. The first pad is player 1's, the second
-player 2's.
+Test, Service, the second assists and Pause have no button until you set them. The first pad is player 1, the
+second is player 2.
 
-The maps are kept in `config/inputs` as `MVC2 Buttons_input_*.map`. A map from an older version, by Pinedra's names
-(A B X Y L R Select Start L2 R2 L3 R3, `MVC2 Pinedra_input_*.map`), is copied to the game's buttons at the next start
-(L2 becomes 2nd A1, R2 2nd A2, L3 Test and R3 Service); the old map is left as it is.
-In the test menu the D-pad moves, HK or Start chooses, and LK or Test goes back (the screen calls them A and B, their
-buttons on a pad not set up). The Dreamcast version has its own options.
+Button maps are saved in `config/inputs` as `MVC2 Buttons_input_*.map`. Maps from older versions used Pinedra's
+names (A B X Y L R Select Start L2 R2 L3 R3, in `MVC2 Pinedra_input_*.map`). The next start copies them over to the
+game's buttons: L2 becomes 2nd A1, R2 becomes 2nd A2, L3 Test and R3 Service. The old map is left alone.
+
+In the test menu, the D-pad moves, HK or Start picks, and LK or Test goes back. The screen calls them A and B,
+which are those buttons on a pad that isn't set up. The Dreamcast version has its own options menu.
 
 ## The OSD
 
-F12 (or the pad's OSD button) opens it. The analog video settings are Pinedra's own, set once for every game in
-Pinedra Collection under Settings, Display (release 20261122 or later; the OSD says so): the analog output (31 kHz
-480p or 15 kHz), interlaced or progressive at 15 kHz, 60 or 50 Hz (the game is made for 60), and which output the
-frame rate follows. For a 15 kHz CRT, the line `PND_240P=1` in `games/mvc2/env.txt` draws the game in 240 lines,
-shown without interlace; without it the game is 480 lines interlaced, as the board drew. The game's own settings (difficulty, timer and the rest) are in its options or the
-arcade's test menu, and kept in `games/mvc2`.
+F12 (or the pad's OSD button) opens it.
 
-The game runs at 59.94 frames a second, the TV's refresh set to match. As the arcade, in `games/mvc2/mvc2.cfg`:
+**Video settings** are on its Video page, Pinedra's own (release 20261130 or later). MiSTer keeps them for MVC2
+separately from Pinedra Collection's games. They cover:
+
+- aspect ratio (Original, or Full screen to fill an HDMI screen);
+- analog output (31 kHz 480p or 15 kHz), and interlaced or progressive at 15 kHz;
+- 60 or 50 Hz (the game is made for 60), and which output the frame rate follows;
+- for a CRT: picture position, visible area (one set in Pinedra Collection wins) and a flicker filter for 480i.
+
+With a visible area under 100%, the game draws its whole picture straight into the smaller area. Nothing gets cut
+off, and small text and the HUD's name plates are filtered so they stay readable. `MVC2_AREA=smooth` in
+`games/mvc2/env.txt` draws 640x480 off screen and shrinks it with smoothing instead: softer all over, and it costs
+the GPU a second pass. `MVC2_AREA=straight` does neither.
+
+To make the game bigger on HDMI, set **Crop** on the OSD's Game settings page (or put `crop = 24` in
+`games/mvc2/mvc2.cfg`). That cuts lines off the top and bottom (any number up to 120), and the rest fills more of
+the screen. It applies from the next start. Leave it off on a CRT, where it stretches the picture taller instead.
+
+For a 15 kHz CRT, add the line `PND_240P=1` to `games/mvc2/env.txt` to draw the game in 240 lines with no interlace.
+Without it, the game is 480 lines interlaced, like the board drew it.
+
+The game's own settings (difficulty, timer and so on) are in its options or the arcade's test menu, and saved in
+`games/mvc2`.
+
+The game adds these lines at the end of the OSD page:
+
+- **Pause** freezes the game, with PAUSED on screen and the sound off, until you pick **Resume** (same line) or
+  press the Pause button. Works in either version, but not in netplay or while a replay plays.
+- **Game settings** has the arcade test menu's settings: difficulty, damage, timer speed, game speed, continue,
+  join-in, event, sound, demo sound and free play. They're saved the same way the test menu saves them. Free play
+  changes straight away. The rest only take effect when the game starts, so they say "(restart)": change one, then
+  pick **Restart the game** (or wait for the next start). They're read-only during netplay. The Dreamcast
+  version has its own Options instead. **Volume** (0 to 100, `volume` in `mvc2.cfg`, changes straight away) and
+  **Crop** (see above) are on this page in both versions, and **Restart the game** starts just the game again, not
+  the MiSTer.
+- **Restart the game** is also the last line of the page, a quick way to start over. In netplay it leaves the
+  session first, like the Netplay page's Leave.
+
+## Speed and video sync
+
+The game runs at 59.94 fps, with the TV's refresh set to match. To play at the arcade's speed, put this in
+`games/mvc2/mvc2.cfg`:
 
 ```
 rate = arcade
 vsync = off
 ```
 
-Started from Pinedra Collection (release 20261128 or later), the rate is the game's Frame rate in its settings
-there: 59.79 Hz (Arcade 31kHz, its default), 59.01 Hz (Arcade 15kHz) or 59.94 Hz (the Dreamcast's). Pinedra
-Collection writes it into `games/mvc2/mvc2.cfg` (and `PND_HZ` into `games/mvc2/env.txt`) at each start, over the
-`rate` line there; the cfg's own `rate` counts only for the menu entries under _Other. Its entry starts the arcade
-version. The other settings below stay the cfg's.
+- **Speed.** `arcade` (59.79 fps) is the board on a cabinet's 31 kHz VGA monitor: use Display's 31 kHz 480p.
+  `arcade15` (59.01 fps) is the board at 15 kHz, drawing 480 lines interlaced: use Display's 15 kHz, interlaced, with
+  240p off. You can also give any rate from 57 to 61. The game asks Pinedra to run the analog output at that rate
+  (needs release 20261124 or later, GPU core 1.4.0; older ones stay near 60). `games/mvc2/logs/last-run.log` then
+  shows a line like `pinedra: the analog output at 59.0050 a second for 59.0133 asked`.
+- **Pacing.** With vsync on, the game waits for HDMI's refresh. That follows MiSTer.ini's `video_mode` (60 Hz), even
+  with no HDMI cable plugged in, so the CRT scans at your rate but the game runs at 60. `vsync = off` makes the game
+  keep its own time at your rate, matching the CRT. Or keep vsync and have HDMI follow the rate: set
+  `vsync_adjust=1` or `2` under `[MVC2 Pinedra]` in MiSTer.ini. On a FreeSync TV over HDMI, use `vrr = on` instead,
+  to show each frame as it comes.
 
-- **Speed.** `arcade` (59.79) is the board on a cabinet's VGA monitor at 31 kHz: Display's 31 kHz 480p. `arcade15`
-  (59.01) is the board at 15 kHz, which draws 480 lines interlaced: Display's 15 kHz, interlaced, with the 240p mode
-  off. Or give a rate from 57 to 61. The game asks Pinedra for its rate on the analog output (release 20261124 or
-  later, GPU core 1.4.0; before it the game keeps the rate and the CRT stays near 60). `games/mvc2/logs/last-run.log`
-  then says `pinedra: the analog output at 59.0050 a second for 59.0133 asked`. From Pinedra Collection, choose the
-  same rate as its Frame rate: 59.79 Hz or 59.01 Hz.
-- **Pacing.** With vsync on, the game waits for HDMI's refresh, which keeps MiSTer.ini's `video_mode` (60 Hz) even
-  with no HDMI cable: the CRT scans at the rate but the game runs at 60. `vsync = off` paces the game by its own
-  clock at the rate, as the CRT scans. Or keep vsync and have HDMI follow the rate: `vsync_adjust=1` or `2` under
-  `[MVC2 Pinedra]` in MiSTer.ini. On a FreeSync TV on HDMI, `vrr = on` instead: each frame shown as it comes.
+**From Pinedra Collection** (release 20261128 or later), the rate comes from the game's Frame rate setting there:
+59.79 Hz (Arcade 31kHz, the default), 59.01 Hz (Arcade 15kHz) or 59.94 Hz (Dreamcast). Pinedra Collection writes it
+into `games/mvc2/mvc2.cfg` (and `PND_HZ` into `games/mvc2/env.txt`) on every start, over the `rate` line. So the
+cfg's own `rate` only counts for the menu entries under _Other. Pinedra Collection's entry starts the arcade
+version, and the cfg's other settings still apply. Pick Arcade 31kHz if Display is set to 31 kHz, or Arcade 15kHz for a 15 kHz CRT.
 
-A TV with only S-Video or composite: `vga_mode=svideo` or `vga_mode=cvbs` in MiSTer.ini (with `vga_scaler=0`), and
-15 kHz in Pinedra Collection's Display settings. Pinedra's core makes the colour (release 20261115 or later; not yet
-tried on a real set).
+**S-Video or composite only:** set `vga_mode=svideo` or `vga_mode=cvbs` in MiSTer.ini (with `vga_scaler=0`), and
+15 kHz in Pinedra Collection's Display settings. Pinedra's core makes the colour signal (release 20261115 or later;
+not yet tried on a real TV).
 
-MiSTer.ini's `spd_quirk` (1 to 3, for a board whose HDMI chip makes the OSD or the core lag) holds in the game too,
-under `[MiSTer]` or `[MVC2 Pinedra]`; `games/mvc2/logs/wrapper.log` says `spd_quirk=N` when it's set. It's off
-unless you set it: 3 is safe without Direct Video and a scaler made for the MiSTer.
+**spd_quirk:** MiSTer.ini's `spd_quirk` (1 to 3, for boards whose HDMI chip makes the OSD or core lag) works in the
+game too, under `[MiSTer]` or `[MVC2 Pinedra]`. `games/mvc2/logs/wrapper.log` shows `spd_quirk=N` when it's set. It's
+off unless you set it. 3 is safe without Direct Video and with a scaler made for the MiSTer.
+
+## OSC output
 
 `osc = HOST:PORT` in `games/mvc2/mvc2.cfg` sends the fight's state over the network as OSC, for a scoreboard or stage
-lights on another machine (OSC.md, in the source, lists the messages); it is off by default. The sending is done on a
-thread of its own, so the game's frame doesn't wait for it.
+lights on another machine. It's off by default, and it runs on its own thread, so the game never waits for it.
+OSC.md in the source lists the messages.
 
 ## Netplay
 
-Two players over a LAN or the internet, against another MiSTer, a PC or a Steam Machine on the same release. F12,
-then the game's page:
+Two players over a LAN or the internet, against another MiSTer, a PC or a Steam Machine on the same release. Press
+F12 and go to the game's page:
 
-- **Host:** the game starts again and waits; the page shows your code to give the other player.
+- **Host:** the game restarts and waits. The page shows your code to give the other player.
 - **Join on this network:** joins the first game hosted on your network.
-- **Join with a code:** the host's code, put together a character at a time.
-- **Mode** and **Input delay:** delay-based with 1 frame (the default) is best on a wired LAN; rollback suits the
-  internet.
+- **Join with a code:** enter the host's code, one character at a time.
+- **Mode** and **Input delay:** leave them on Rollback and Auto, which suit a LAN and the internet alike. Auto (prefer
+  delay) gives a long-distance match fewer corrections for a little more delay, and Auto (prefer rollback) does the
+  opposite. Your delay only changes your own screen: if the other player seems to teleport, pick Auto (prefer
+  delay). More delay, less teleporting. No rollback is for a wired LAN tournament. The page explains
+  each choice. Settings kept by an earlier release go back to these defaults once.
 
-The game comes back when the session ends. The settings are kept in `games/mvc2/netplay.txt`. Everything after the
-handshake is encrypted, and only someone with your code can join from the internet. `PLAYING.md` on the project's
-page has the rest.
+The game comes back when the session ends. The settings are saved in `games/mvc2/netplay.txt`. Everything after the
+handshake is encrypted, and only someone with your code can join you from the internet. `PLAYING.md` on the
+project's page has the rest.
 
-## The ARM's clock
+## CPU speed
 
-While the game runs, the Pinedra driver holds the DE10-Nano's ARM at 1000 MHz (release 20261121 or later) and
-puts back the clock it found when the game ends. At 1000 MHz the arcade game's select and fights keep 60 frames a
-second; at the MiSTer's own 800 MHz a few frames are lost, most of them while a pick loads. A board that doesn't
-take 1000 MHz (the game hangs or the MiSTer stops answering): `PND_CPU_MHZ=800` in `games/mvc2/env.txt`.
+While the game runs, the Pinedra driver sets the DE10-Nano's ARM to 1000 MHz (release 20261121 or later), and puts
+the old clock back when the game ends. At 1000 MHz the arcade game holds 60 fps in the select screen and fights. At
+the MiSTer's usual 800 MHz it drops a few frames, mostly while a pick loads. If your board can't handle 1000 MHz (the
+game hangs or the MiSTer stops responding), add `PND_CPU_MHZ=800` to `games/mvc2/env.txt`.
 
 ## Quitting
 
-Hold Start and Coin for two seconds: the game ends and the MiSTer's menu comes back. Or choose Core in the
-OSD's System page and load another.
+Hold Start and Coin for two seconds: the game ends and the MiSTer menu comes back. Or pick Core on the OSD's System
+page and load another one.
+
+## Reporting a problem
+
+Send these two files with your report:
+
+    /media/fat/games/mvc2/logs/last-run.log
+    /media/fat/games/mvc2/logs/wrapper.log
+
+They have what the game and Pinedra's driver said during the last run: missing textures, texture memory, slow
+frames, errors. Every start of the game writes them again, so copy them right after the run that went wrong, before
+you start the game again. Pinedra Collection's own bug report doesn't include them. Send that too if you have it.
 
 ## Licences
 
-The game's port is under the licence in `licenses/LICENSE.txt`. MiSTer_MVC2 is built from Main_MiSTer and is under
-the GNU AGPL 3.0; its source is in `licenses/MiSTer_MVC2`. Pinedra GPU is © its author and is not included. Netplay uses
-GekkoNet, zpp_bits and Monocypher, whose licences are beside it in `licenses`.
+The port is under the licence in `licenses/LICENSE.txt`. MiSTer_MVC2 is built from Main_MiSTer and is under the GNU
+AGPL 3.0; its source is in `licenses/MiSTer_MVC2`. Pinedra GPU is © its author and isn't included. Netplay uses
+GekkoNet, zpp_bits and Monocypher, whose licences are in `licenses` too.
 
-## How it fits together
+## How it works
 
-- The menu entries `_Other/MVC2 Arcade (Pinedra).mgl` and `MVC2 Dreamcast (Pinedra).mgl` load Pinedra's core as
-  "MVC2 Pinedra" (one setname: one MiSTer.ini section, one button map); MiSTer.ini's `[MVC2 Pinedra]` has the MVC2
-  wrapper (`MiSTer_MVC2`) start the game there. Each names its version in a `<file>`
-  path (`arcade`, `dc`), which the wrapper passes on as `--arcade` or `--dc`. When the game ends with 10 + a
-  `PICK_` reason (its data missing or unreadable), the wrapper says so on the OSD, and while the first start
-  unpacks the data it shows the progress the game puts on the shared page. It reads the core's video mode every
-  500 ms as MiSTer's own main does, which sets the S-Video and composite colour up.
-- The picture: each frame's lists drawn by rd_gl1 and swapped at the core's vblank. `MVC2_GL1` sets its options
-  (default `less pool order clut`). `order`: the translucent list goes to the Pinedra driver in the game's own order
-  as window-space vertices, and the driver orders and cuts it as the PVR did, on its thread on the second core;
-  a frame with a corner far past the screen (the attract's sky) is ordered by rd_gl1. `clut`: a paletted texture goes
-  as its indices and colours and the driver makes its texels, so the sprite pool isn't needed; the same pictures.
-  Both need Pinedra release 20261123 (driver 0.5.44) or later, and `MVC2_GL1="less pool"` turns them off.
-- The sound: made on the game's thread while the driver orders the list (the second core is its thread's), else on
-  a thread of its own; resampled to 48 kHz and written to `/dev/MrAudio`, the ring the core
-  plays; a read of the device gives the bytes it has left, and the sound is stretched by up to 0.5% to keep three
-  frames there.
-- The controls: the wrapper's pads from its shared page (`MVC2_JOY_SHM`), else `/dev/input/event*`: a keyboard as
-  the PC's keys and pads by place, as on the PC; Start and Select held two seconds quits (Start and Coin on the
-  wrapper's pads). SIGTERM ends the run.
-- The log (`games/mvc2/logs/last-run.log`) has the start's lines and any error, written on a thread of its own:
-  the card is mounted sync. `MVC2_STATS=n` adds each part's time a frame every n frames, the memory and rd_gl1's
-  work, and a line for each frame over 50 ms (a run of `MVC2_FRAMES` has them every 300).
+- The two menu entries load Pinedra's core as "MVC2 Pinedra", so the game gets one MiSTer.ini section and one button
+  map. That section has MiSTer_MVC2 (a build of MiSTer's main program) start the game instead of Pinedra's own
+  menu, passing `--arcade` or `--dc`. MiSTer_MVC2 keeps the OSD and pads working, shows the unpack progress, and
+  shows an error on the OSD if the game's data is missing.
+- The picture is drawn with OpenGL through Pinedra's driver (`port/render/rd_gl1.c`). `MVC2_GL1` sets its options;
+  the default is `less pool order clut mips ztile sfilter`. `order` and `clut` hand some work to the driver and need
+  Pinedra release 20261123 (driver 0.5.44) or later. `MVC2_GL1="less pool"` turns them off. `sfilter` and `smooth`
+  are the two ways to draw a smaller visible area (above); `MVC2_AREA` picks one without retyping the rest.
+- Sound is resampled to 48 kHz and written to `/dev/MrAudio`, which the core plays.
+- Pads come from MiSTer_MVC2. Without it, the game reads `/dev/input/event*`: a keyboard works like the PC's keys,
+  and pads go by button position, like on the PC. Holding Start and Select for two seconds quits.
 
-Test switches, as on the PC: `MVC2_FRAMES`, `MVC2_SHOT`, `MVC2_PRESS`, `MVC2_WAV`, `MVC2_SOUND=1`. And
-`MVC2_MRAUDIO=0` (the sound made but not played), `MVC2_SNDTHREAD=0` (made on the game's thread), `MVC2_VSYNC=0`
-(paced by the clock), `MVC2_FRAMELOG=file` (each frame's parts), `MVC2_PROF=file` (the CPUs sampled,
-as address counts for `nm`).
+## Testing
+
+- `games/mvc2/logs/last-run.log` has the start-up lines and any error.
+- `MVC2_STATS=n` logs each part's time per frame every n frames, plus memory and drawing stats, and a line for any
+  frame over 50 ms.
+- Same as on the PC: `MVC2_FRAMES`, `MVC2_SHOT`, `MVC2_PRESS`, `MVC2_WAV`, `MVC2_SOUND=1`.
+- `MVC2_MRAUDIO=0`: sound made but not played.
+- `MVC2_SNDTHREAD=0`: sound made on the game's thread.
+- `MVC2_VSYNC=0`: paced by the clock instead of vsync.
+- `MVC2_FRAMELOG=file`: each frame's parts.
+- `MVC2_PROF=file`: CPU samples, as address counts for `nm`.
 
 ## Building it
 
-`tools/mister/build.sh VERSION OUTDIR` builds the package as the releases are made: the game in `tools/mister/Dockerfile`'s
-toolchain (Debian bullseye's armhf gcc, for the MiSTer's glibc 2.31), MiSTer_MVC2 with `build-hps.sh`, then `package.sh`.
+`tools/mister/build.sh VERSION OUTDIR` builds the package the same way releases are made: the game with
+`tools/mister/Dockerfile`'s toolchain (Debian bullseye's armhf gcc, matching the MiSTer's glibc 2.31), MiSTer_MVC2
+with `build-hps.sh`, then `package.sh`.

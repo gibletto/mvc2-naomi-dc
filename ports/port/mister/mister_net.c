@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "../sdl/hunt.h"
 #include "mister_front.h"
 #include "naomi_host.h"
 #include "net_play.h"
@@ -31,15 +32,16 @@ static void say(const char* text) {
     mister_note(text);
 }
 
-static NET_FRONT front = { now, wait_ms, waiting, say, say, NULL, NULL, 0 };
+static NET_FRONT front = { now, wait_ms, waiting, say, say, hunt_keep, hunt_again, 0 };
 
 int mister_net_catches_up(void) {
     return front.catches_up;
 }
 
-/* the state, and how the two sides agreed to play: 0x100 delay-based, the delay << 16 */
+/* the state, and how the two sides agreed to play: 0x100 delay-based, the delay << 16 (auto's: MISTER_NET_AUTO) */
 static unsigned agreed(unsigned state) {
-    return state | (net_lockstep() ? 0x100u : 0) | (unsigned)net_delay() << 16;
+    return state | (net_lockstep() ? 0x100u : 0) | (net_delay_auto() ? MISTER_NET_AUTO : 0) |
+           (unsigned)net_delay() << 16;
 }
 
 int mister_net_start(void) {

@@ -26,13 +26,6 @@ static int quit_asked;      /* the window closed while connecting */
 static uint32_t page[RD_WIDTH * RD_HEIGHT];
 static int redraw;
 
-/* the hunt script's writes, by frame, written again when a frame is run again */
-static struct {
-    unsigned frame;
-    int n, most;
-    HUNT_POKE* p;
-} pokes[128];
-
 static double now(void) {
     return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency();
 }
@@ -123,43 +116,24 @@ static void front_tell(const char* text) {
     net_said(text, back_to_game);
 }
 
-/* the hunt script's writes before the frame, to be written again each time it is run */
-static void keep(unsigned f) {
-    int k = (int)(f % 128);
-    pokes[k].frame = f;
-    pokes[k].n = 0;
-    if (hunt_npokes > pokes[k].most) {
-        HUNT_POKE* more = realloc(pokes[k].p, (size_t)hunt_npokes * sizeof *more);
-        if (more == NULL) {
-            host_log("netplay: no memory for the script's writes");
-            return;
-        }
-        pokes[k].p = more;
-        pokes[k].most = hunt_npokes;
-    }
-    if (hunt_npokes > 0) {
-        memcpy(pokes[k].p, hunt_pokes, (size_t)hunt_npokes * sizeof *hunt_pokes);
-    }
-    pokes[k].n = hunt_npokes;
-    hunt_npokes = 0;
-}
-
-static void again(unsigned f) {
-    int k;
-    if (pokes[f % 128].frame == f) {
-        for (k = 0; k < pokes[f % 128].n; k++) {
-            hunt_poke(&pokes[f % 128].p[k]);
-        }
-    }
-}
-
-static NET_FRONT front = { now, wait_ms, waiting, title, front_tell, keep, again, 1, 0, 0, net_set_rate };
+static NET_FRONT front = { now, wait_ms, waiting, title, front_tell, hunt_keep, hunt_again, 1, 0, 0, net_set_rate };
 
 int net_connect(SDL_Window* window, int back) {
     win = window;
     back_to_game = back;
     redraw = 1;
     front.catches_up = getenv("MVC2_NET_FIXED") == NULL || atoi(getenv("MVC2_NET_FIXED")) != 2;
+#ifdef MVC2_SDL3
+    {
+        const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+        front.screen_hz = m != NULL ? m->refresh_rate : 0;
+    }
+#else
+    {
+        SDL_DisplayMode m;
+        front.screen_hz = SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(window), &m) == 0 ? m.refresh_rate : 0;
+    }
+#endif
     return net_start(&front);
 }
 

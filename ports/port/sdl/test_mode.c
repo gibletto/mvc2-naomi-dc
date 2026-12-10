@@ -30,7 +30,9 @@ typedef struct {
 
 /* the board's country's settings as the game starts them (system.c's sys_set_tbl: Korea's difficulty is 3) */
 static SYS_SET own(void) {
-    SYS_SET s = { BOOK_ID, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0 };
+    static const SYS_SET defaults = { BOOK_ID, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0 };
+    SYS_SET s;
+    memcpy(&s, &defaults, sizeof s);     /* the padding too, as the EEPROM keeps it */
     s.country = host_country;
     if (host_country == 3) {
         s.difficulty = 3;
@@ -322,4 +324,106 @@ const TEST_SCREEN* test_mode_screen(void) {
         draw_config();
     }
     return &screen;
+}
+
+/* ---- one at a time ---- */
+
+static const int8_t maxes[TS_COUNT] = { 7, 3, 3, 2, 1, 1, 1, 1, 1, 1 };
+
+static int8_t* field(SYS_SET* s, int which) {
+    switch (which) {
+    case TS_DIFFICULTY: return &s->difficulty;
+    case TS_DAMAGE: return &s->damage_level;
+    case TS_TIMER: return &s->time_speed;
+    case TS_SPEED: return &s->speed_fix;
+    case TS_CONTINUE: return &s->cont_enable;
+    case TS_JOIN: return &s->no_challenge_flag;
+    case TS_EVENT: return &s->event_flag;
+    case TS_SOUND: return &s->stereo;
+    case TS_DEMO: return &s->demo_sound_half;
+    }
+    return NULL;
+}
+
+static SYS_SET taken;       /* the settings the game started with */
+static int have_taken;
+
+int test_setting(int which) {
+    read_settings();
+    return which == TS_FREEPLAY ? freeplay : which >= 0 && which < TS_COUNT ? *field(&set, which) : 0;
+}
+
+int test_setting_max(int which) {
+    return which >= 0 && which < TS_COUNT ? maxes[which] : 0;
+}
+
+/* the credits read again, which the game reads through its pointer (nl_am.c) */
+void* nlaGetCreditConf(void);
+
+static int ready(void) {
+    if (game_set() == NULL) {
+        return 0;
+    }
+    if (!have_taken) {
+        read_settings();
+        taken = set;
+        have_taken = 1;
+    }
+    return 1;
+}
+
+static void saved_now(void) {
+    int f = freeplay;
+    save();
+    if (host_freeplay != f) {
+        host_freeplay = f;
+        nlaGetCreditConf();
+    }
+}
+
+int test_setting_set(int which, int value) {
+    if (which < 0 || which >= TS_COUNT || !ready()) {
+        return 0;
+    }
+    read_settings();
+    value = value < 0 ? 0 : value > maxes[which] ? maxes[which] : value;
+    if (which == TS_FREEPLAY) {
+        freeplay = value;
+    } else {
+        *field(&set, which) = (int8_t)value;
+    }
+    if (set.event_flag) {
+        set.cont_enable = 0;    /* as the menu: no continues in an event */
+    }
+    saved_now();
+    return 1;
+}
+
+int test_setting_defaults(void) {
+    if (!ready()) {
+        return 0;
+    }
+    read_settings();
+    set = own();
+    freeplay = 0;
+    saved_now();
+    return 1;
+}
+
+int test_settings_waiting(void) {
+    int i;
+    if (!have_taken || game_set() == NULL) {
+        return 0;
+    }
+    read_settings();
+    for (i = 0; i < TS_FREEPLAY; i++) {
+        if (*field(&set, i) != *field(&taken, i)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void test_settings_started(void) {
+    have_taken = 0;
 }

@@ -16,6 +16,7 @@ typedef void (*STATE_ADD)(void* p, size_t n, const char* name);
 void board_state(STATE_ADD add);        /* naomi_board.c */
 void nla_state(STATE_ADD add);          /* nl_am.c */
 void nl_state(STATE_ADD add);           /* nl_xmtr.c: the library's own work */
+void nl_state_min(STATE_ADD add, STATE_ADD drawn);  /* the same, what the drawing sets through drawn */
 void nl_matrices(const void** p, size_t* n);    /* the game's matrix stack, given to nlInitMatrix */
 void dc_state(STATE_ADD add);           /* port/dc: Shinobi's and the disc's */
 void dc_pads_state(STATE_ADD add);
@@ -45,6 +46,9 @@ size_t board_stack_save(void* to);
 void board_stack_load(const void* from, size_t n);
 const HOST_PROGRAM* board_program(void);
 extern int board_resim;                 /* frames run again after a load: none drawn */
+extern int board_resim_draws;           /* the last of them before a frame shown: SysTrans run (draw_wrap.c) */
+int board_drawn(void);                  /* 0 on a replayed frame that isn't drawn */
+extern unsigned board_runs;             /* frames run, again or not (not in the state) */
 extern int board_flush;                 /* denormals flushed to zero: -1 as MVC2_FLUSH says (on unless 0) */
 
 /* one of the game's names in its program's data or bss (port/tools/state_syms.py), for a checksum that every host
@@ -76,7 +80,7 @@ const STATE_SYM* state_syms(const HOST_PROGRAM* p, unsigned* n);   /* state_syms
 typedef struct {
     size_t page;                                        /* bytes, a power of two */
     int (*protect)(void* p, size_t n, int read_only);   /* 1 when done; NULL: pages found by comparing */
-    size_t spare;                                       /* the log's bytes kept ready (0: 12 MB) */
+    size_t spare;                                       /* the log's bytes kept ready (0: every page) */
     int parts;                                          /* the marks a load can go back to (0: 64) */
     int (*faults_in)(const void* p, size_t n);          /* 0: a zone it never protects, compared instead (NULL: all) */
     int cold_after;                                     /* marks a hot page goes unchanged before it is watched again
@@ -105,12 +109,20 @@ double state_ticks_ms(uint64_t t);
 typedef struct STATE STATE;
 
 int state_init(void);                   /* once the game runs: 0 if its state can't be kept */
+void state_close(void);                 /* a delay-based session over: its sums let go, so that the next state_init
+                                           starts again (on either program); an undo log stays for the run */
 STATE* state_new(void);
 void state_save(STATE* s);
-void state_load(const STATE* s);
+int state_load(const STATE* s);         /* 0, nothing changed, when it holds no sane state or the undo log no
+                                           longer goes back so far */
+void state_tag(STATE* s, int tag);      /* the caller's own number for it (netplay's frame); -1 when made */
+int state_tag_of(const STATE* s);
 size_t state_size(const STATE* s);
 size_t state_most(void);                /* the bytes a STATE may take */
 uint32_t state_checksum(const STATE* s);        /* right after its save */
+int state_resim_nodraw(void);           /* 1: replayed frames aren't drawn */
+uint32_t state_mode_id(void);           /* hash of the state list and no-draw setting (0: whole state) */
+extern const char state_min_text[];     /* the built-in state list (state_min.c) */
 extern int state_sums_only;             /* set before state_init: no saves, only state_sum_rolling (delay-based play) */
 uint32_t state_sum_rolling(unsigned frame, unsigned parts);     /* after each frame: a part of the state hashed */
 void state_image(uint32_t* lo, uint32_t* hi);       /* this host's executable's place, for the peer */

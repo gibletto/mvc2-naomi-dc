@@ -219,6 +219,47 @@ static void poke(const OP* o) {
     hunt_pokes[hunt_npokes++] = p;
 }
 
+/* the hunt script's writes, by frame, written again when a frame is run again */
+static struct {
+    unsigned frame;
+    int n, most;
+    HUNT_POKE* p;
+} pokes[128];
+
+/* the hunt script's writes before the frame (on any of its turns: a session may wait on one), to be written again
+   each time it is run */
+void hunt_keep(unsigned f) {
+    int k = (int)(f % 128), n;
+    if (pokes[k].frame != f) {
+        pokes[k].frame = f;
+        pokes[k].n = 0;
+    }
+    n = pokes[k].n + hunt_npokes;
+    if (n > pokes[k].most) {
+        HUNT_POKE* more = realloc(pokes[k].p, (size_t)n * sizeof *more);
+        if (more == NULL) {
+            host_log("netplay: no memory for the script's writes");
+            return;
+        }
+        pokes[k].p = more;
+        pokes[k].most = n;
+    }
+    if (hunt_npokes > 0) {
+        memcpy(pokes[k].p + pokes[k].n, hunt_pokes, (size_t)hunt_npokes * sizeof *hunt_pokes);
+    }
+    pokes[k].n = n;
+    hunt_npokes = 0;
+}
+
+void hunt_again(unsigned f) {
+    int k;
+    if (pokes[f % 128].frame == f) {
+        for (k = 0; k < pokes[f % 128].n; k++) {
+            hunt_poke(&pokes[f % 128].p[k]);
+        }
+    }
+}
+
 static uint32_t peek(uint32_t a, int size) {
     return size == 1 ? *(volatile uint8_t*)(uintptr_t)a : size == 2 ? *(volatile uint16_t*)(uintptr_t)a
                                                                      : *(volatile uint32_t*)(uintptr_t)a;

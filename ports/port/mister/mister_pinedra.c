@@ -43,6 +43,7 @@ static void* (*pnd_get_proc)(const char* name);
 static const void* (*pnd_get_stats)(void);
 static const volatile uint32_t* counters;
 static int opened, vsynced;
+static int crop_used = -1;      /* the lines cut at the top and bottom, -1 without the core */
 
 static void* gl_proc(const char* name) {
     void* p = pnd_get_proc(name);
@@ -61,11 +62,34 @@ static void close_gl(void) {
     }
 }
 
+/* The CRT visible area picked on the OSD's Video page (core 1.5.0, identity level 19, on): bits 24:20 of the option
+   word in the core's control block, 100 less the percent, read as the driver reads them. 0: none, or an older core */
+static int osd_area(void) {
+    enum { CTRL = 0x31000000, SPAN = 0x3000, IDENTITY = 0x10, LEVEL = 0x14, OPTIONS = 0x2010 };
+    int fd = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC), area = 0;
+    const volatile uint32_t* c;
+    if (fd < 0) {
+        return 0;
+    }
+    c = mmap(NULL, SPAN, PROT_READ, MAP_SHARED, fd, CTRL);
+    close(fd);
+    if (c == MAP_FAILED) {
+        return 0;
+    }
+    if (c[IDENTITY / 4] == 0x52444E50 && c[LEVEL / 4] >= 19) {
+        unsigned v = c[OPTIONS / 4] >> 20 & 31;
+        area = v >= 1 && v <= 20 ? 100 - (int)v : 0;
+    }
+    munmap((void*)c, SPAN);
+    return area;
+}
+
 static int open_gl(void) {
     const char* path = getenv("MVC2_LIBGL");
     const char* vsync = getenv("MVC2_VSYNC");
     const char* size = getenv("MVC2_PND_SIZE");     /* the CRT's visible area, WxH, from the wrapper */
-    int w = RD_WIDTH, h = RD_HEIGHT;
+    const char* cut = getenv("MVC2_CROP") != NULL ? getenv("MVC2_CROP") : config_get("crop");
+    int w = RD_WIDTH, h = RD_HEIGHT, crop = cut != NULL ? atoi(cut) : 0, area;
     lib = dlopen(path != NULL ? path : PND_LIB, RTLD_NOW | RTLD_GLOBAL);
     if (lib == NULL) {
         host_log("gl: %s", dlerror());
@@ -85,12 +109,27 @@ static int open_gl(void) {
     if (size != NULL && (sscanf(size, "%dx%d", &w, &h) != 2 || w < 64 || h < 48 || w > RD_WIDTH || h > RD_HEIGHT)) {
         w = RD_WIDTH, h = RD_HEIGHT;
     }
+    if (size == NULL && getenv("PND_SAFE") == NULL && (area = osd_area()) != 0) {
+        /* the OSD's area, with none from Pinedra Collection: the driver would shrink a 640x480 window itself, texel
+           rows left out. Opened at the area's size instead, as for Pinedra Collection's, it is ours to shrink */
+        char percent[16];
+        snprintf(percent, sizeof percent, "%d", area);
+        setenv("PND_SAFE", percent, 1);
+        w = (RD_WIDTH * area + 50) / 100 & ~1, h = (RD_HEIGHT * area + 50) / 100 & ~1;
+        host_log("gl: the OSD's visible area, %d%%: %dx%d", area, w, h);
+    }
+    /* crop= in mvc2.cfg cuts lines off the top and bottom, so HDMI shows the rest bigger */
+    crop = crop < 0 ? 0 : crop > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : crop;
+    h = h * (RD_HEIGHT - 2 * crop) / RD_HEIGHT & ~1;
     {
         /* mvc2.cfg's rate as the analog scan's (HDMI follows it with vsync_adjust), and its vrr; env.txt's PND_
            settings go first */
         char hz[16];
         snprintf(hz, sizeof hz, "%.4f", mister_rate());
         setenv("PND_SCAN_HZ", hz, 0);
+        /* the driver's line every 1800 frames, its textures in the core's memory, and its texture heap at the end
+           (a value starting with 1) */
+        setenv("PND_STATS", "1800", 0);
         if (config_on("vrr") == 1) {
             setenv("PND_VRR", "1", 0);
         }
@@ -106,11 +145,25 @@ static int open_gl(void) {
         pnd_swap_interval(vsynced);
     }
     counters = pnd_get_stats != NULL ? pnd_get_stats() : NULL;
-    /* RGBA8 (the driver's 16-bit path costs its thread more), sprite tiles pooled, the opaque list nearest first; and
-       where the driver has them, the translucent list ordered by the driver and the palettes expanded by it, both
-       on its own thread on the second core (Pinedra release 20261123, driver 0.5.44, for the order) */
-    rd_gl1_options(getenv("MVC2_GL1") != NULL ? getenv("MVC2_GL1") : "less pool order clut");
+    /* RGBA8 (the driver's 16-bit path costs its thread more), sprite tiles pooled, the opaque list nearest first,
+       mipmaps for the stages' textures, big 3D triangles cut on a screen grid for the core's depth slopes; and where
+       the driver has them, the translucent list ordered by the driver and the palettes expanded by it, both on its
+       own thread on the second core (Pinedra release 20261123, driver 0.5.44, for the order). A window made smaller
+       for a CRT's visible area: MVC2_AREA=sfilter (the default) draws straight into it, corners placed and the small
+       art filtered; smooth draws the whole picture off screen and shrinks it, a second pass; straight does neither */
+    {
+        const char* area = getenv("MVC2_AREA");
+        char words[64];
+        snprintf(words, sizeof words, "less pool order clut mips ztile %s",
+                 area == NULL || strcmp(area, "sfilter") == 0 ? "sfilter" : strcmp(area, "smooth") == 0 ? "smooth" : "");
+        rd_gl1_options(getenv("MVC2_GL1") != NULL ? getenv("MVC2_GL1") : words);
+    }
     rd_gl1_size(w, h);
+    rd_gl1_crop(crop);
+    crop_used = crop;
+    if (crop != 0) {
+        host_log("gl: %d lines cut at the top and the bottom, %dx%d", crop, w, h);
+    }
     if (!rd_gl1_init(gl_proc)) {
         close_gl();
         return 0;
@@ -130,11 +183,14 @@ static void pin(int cpu) {
 /* ---- the core's registers, read for MVC2_PIPELOG alone ---- */
 
 /* core 0.12.0's count of frames finished, its vblank count (16 bits) and the frame buffer it scans out, changed at a
-   vblank: a measure of what reaches the screen when, which nothing else here reads */
-#define PND_REGS 0x31001000u
-#define PND_FINISHED 0x0000
-#define PND_VBLANKS 0x1008
-#define PND_SHOWN 0x100C
+   vblank: a measure of what reaches the screen when, which nothing else here reads. And each pass the core ends (a
+   frame drawn off screen and shrunk is two) with its clocks, 100,000 a millisecond */
+#define PND_REGS 0x31000000u
+#define PND_PASSES 0x0008
+#define PND_CLOCKS 0x000C
+#define PND_FINISHED 0x1000
+#define PND_VBLANKS 0x2008
+#define PND_SHOWN 0x200C
 
 static const volatile uint32_t* regs;
 
@@ -144,7 +200,7 @@ static int regs_open(void) {
     if (fd < 0) {
         return 0;
     }
-    p = mmap(NULL, 8192, PROT_READ, MAP_SHARED, fd, PND_REGS);
+    p = mmap(NULL, 0x3000, PROT_READ, MAP_SHARED, fd, PND_REGS);
     close(fd);
     if (p == MAP_FAILED) {
         return 0;
@@ -162,7 +218,7 @@ static pthread_t sampler;
 static volatile int sampling;
 
 static void* sample_main(void* arg) {
-    uint32_t v = ~0u, d = ~0u, fe = ~0u, sh = ~0u;
+    uint32_t v = ~0u, d = ~0u, fe = ~0u, sh = ~0u, ps = ~0u;
     cpu_set_t set;
     (void)arg;
     CPU_ZERO(&set);
@@ -170,10 +226,11 @@ static void* sample_main(void* arg) {
     pthread_setaffinity_np(pthread_self(), sizeof set, &set);
     while (sampling) {
         uint32_t v1 = reg(PND_VBLANKS) & 0xFFFF, d1 = counters != NULL ? counters[PND_DONE] : 0;
-        uint32_t fe1 = reg(PND_FINISHED), sh1 = reg(PND_SHOWN);
-        if (v1 != v || d1 != d || fe1 != fe || sh1 != sh) {
-            v = v1, d = d1, fe = fe1, sh = sh1;
-            fprintf(pipe_log, "S %llu %u %u %u %x\n", (unsigned long long)mister_us(), v, d, fe, sh);
+        uint32_t fe1 = reg(PND_FINISHED), sh1 = reg(PND_SHOWN), ps1 = reg(PND_PASSES);
+        if (v1 != v || d1 != d || fe1 != fe || sh1 != sh || ps1 != ps) {
+            v = v1, d = d1, fe = fe1, sh = sh1, ps = ps1;
+            fprintf(pipe_log, "S %llu %u %u %u %x %u %u\n", (unsigned long long)mister_us(), v, d, fe, sh, ps,
+                    reg(PND_CLOCKS));
         }
         usleep(150);
     }
@@ -515,6 +572,10 @@ void mister_gl_show(const uint32_t* argb) {
         pthread_cond_wait(&changed, &lock);
     }
     pthread_mutex_unlock(&lock);
+}
+
+int mister_gl_crop(void) {
+    return crop_used;
 }
 
 int mister_gl_vsynced(void) {
