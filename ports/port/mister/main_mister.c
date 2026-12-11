@@ -27,6 +27,7 @@
 #include "../nl/nl_port.h"
 #include "rd_gl1.h"
 #include "frame_log.h"
+#include "../sdl/diag.h"
 #include "../sdl/hunt.h"
 #include "snd.h"
 #include "snd_drv.h"
@@ -134,6 +135,7 @@ static uint32_t pressed(int side) {
 }
 
 static int test_open, test_held;
+static uint32_t test_last;      /* the pads' buttons held at the test menu's last frame */
 static void pace(void);
 
 /* MVC2_HUNT=script: both players' input from a script (port/sdl/hunt.c), a replay the wrapper starts or a test run's */
@@ -177,7 +179,7 @@ static void read_input(void) {
 /* the test menu's frame: its 40 by 30 characters on black, the pads' new presses its keys (the Test button
    again as B); 1 when it closed with new settings */
 static int test_frame(void) {
-    static uint32_t shown[RD_WIDTH * RD_HEIGHT], last;
+    static uint32_t shown[RD_WIDTH * RD_HEIGHT];
     HOST_INPUT in;
     const TEST_SCREEN* s;
     uint32_t now, down;
@@ -185,16 +187,16 @@ static int test_frame(void) {
     memset(&in, 0, sizeof in);
     mister_input_read(&in);
     now = in.player[0] | in.player[1];
-    down = test_held ? 0 : now & ~last;
+    down = test_held ? 0 : now & ~test_last;
     keys = (down & JVS_UP ? TM_UP : 0) | (down & JVS_DOWN ? TM_DOWN : 0) | (down & JVS_LEFT ? TM_LEFT : 0) |
            (down & JVS_RIGHT ? TM_RIGHT : 0) | (down & (JVS_B5 | JVS_START) ? TM_OK : 0) | (down & JVS_B4 ? TM_BACK : 0) |
            (in.test && !test_held ? TM_BACK : 0);
-    last = now;
+    test_last = now;
     test_held = in.test;
     r = test_mode_keys(keys);
     if (r != TM_OPEN) {
         test_open = 0;
-        last = 0;
+        test_last = 0;
         return r == TM_RESTART;
     }
     s = test_mode_screen();
@@ -274,11 +276,17 @@ static void pause_frame(void) {
     pace();
 }
 
-/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=
-   and volume= from mvc2.cfg, and a restart to take them. The settings and the restart are off in netplay, while a
-   replay or a test plays, or in the test menu; crop and the volume can change any time, since they only change how
-   the game is shown and heard. */
+/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=,
+   volume= and unlock= from mvc2.cfg, a restart to take them, and the test menu. The settings, unlock, the test menu
+   and the restart are off in netplay, while a replay or a test plays, or in the test menu; crop and the volume can
+   change any time, since they only change how the game is shown and heard. */
 static int restart_req, restart_fresh;
+
+/* unlock= as mvc2.cfg has it now; the game takes it at its start */
+static int unlock_saved(void) {
+    const char* v = config_get("unlock");
+    return v != NULL && strcmp(v, "all") == 0;
+}
 
 /* crop= as mvc2.cfg has it now */
 static int crop_saved(void) {
@@ -309,6 +317,14 @@ static void settings_poll(void) {
         host_log("settings: volume set to %d", snd_volume());
     } else if (asked && state != 0) {
         host_log("settings: not now");
+    } else if (asked && which == MISTER_SET_UNLOCK) {
+        config_set("unlock", value ? "all" : "off");
+        host_log("settings: unlock set to %s, taken at the next start", value ? "all" : "off");
+    } else if (asked && which == MISTER_SET_TEST && !dc) {
+        paused = pause_grab = 0;
+        test_mode_open("A", "B");
+        test_open = 1;
+        test_last = ~0u;    /* the OSD's button, still held, isn't a press */
     } else if (asked && which == MISTER_SET_RESTART) {
         /* a new crop needs the screen set up again, so the program starts again; otherwise only the game does */
         restart_req = 1;
@@ -330,7 +346,12 @@ static void settings_poll(void) {
     state |= dc ? MISTER_SETS_DC : 0;
     values[MISTER_SET_CROP] = (int8_t)(crop >= 0 ? crop_saved() : -1);
     values[MISTER_SET_VOLUME] = (int8_t)snd_volume();
-    state |= MISTER_SETS_VOLUME;
+    values[MISTER_SET_UNLOCK] = (int8_t)unlock_saved();
+    state |= MISTER_SETS_VOLUME | MISTER_SETS_UNLOCK | (dc ? 0 : MISTER_SETS_TESTMENU);
+    /* netplay plays the host's, a test run its own */
+    if (!(state & (MISTER_SETS_NET | MISTER_SETS_SCRIPT)) && unlock_saved() != (host_unlock != 0)) {
+        state |= MISTER_SETS_WAITING;
+    }
     state |= crop >= 0 && crop_saved() != crop ? MISTER_SETS_WAITING : 0;
     mister_settings_state(state, values, (int)sizeof values);
 }
@@ -885,11 +906,14 @@ void host_present(void) {
         host_log("pause: at frame %u", host_frame());
     }
     mister_prof_phase = 1;
+    diag_at(DIAG_PRESENT);
     if (mister_gl_piped()) {
         present_piped(start);
     } else {
         present_gl(start);
     }
+    diag_shown(frame_rate, -1, -1);     /* the drawing and the swap untimed in play: a clock read is a system call */
+    diag_at(DIAG_GAME);
     present_cpu += span_cpu() - cpu;
     mister_prof_phase = 0;
 }
@@ -1104,7 +1128,7 @@ int main(int argc, char** argv) {
     host_stubs_quiet = stat_every == 0;
     set_defaults();
     if (!naomi_map_ram()) {
-        fprintf(stderr, "could not map main RAM at %08X\n", NAOMI_RAM_BASE);
+        host_log("could not map main RAM at %08X", NAOMI_RAM_BASE);
         return 1;
     }
     host_divzero_install();
@@ -1122,7 +1146,7 @@ int main(int argc, char** argv) {
     fl_timing = getenv("MVC2_LOAD_TIMES") != NULL && atoi(getenv("MVC2_LOAD_TIMES")) != 0;
     nl_tex_later = 1;
     if (!mister_gl_init()) {
-        fprintf(stderr, "no Pinedra GPU core to draw on\n");
+        host_log("no Pinedra GPU core to draw on");
         return 1;
     }
     mister_audio_open();
@@ -1144,6 +1168,10 @@ int main(int argc, char** argv) {
         return pick_why() != PICK_QUIT ? 10 + pick_why() : 1;
     }
     game_priority();
+    /* the log's watchdog, late frames and Pinedra's counters, on CPU1 */
+    diag_watch_begin = mister_on_cpu1;
+    diag_each_second = mister_gl_watch;
+    diag_start();
 #ifdef MVC2_OSC
     osc_init();
 #endif
@@ -1152,6 +1180,20 @@ int main(int argc, char** argv) {
         uint64_t start, presenting, sounded, cpu, cpu_presenting;
         uint32_t waited;
         long major, minor, major_end, minor_end;
+        diag_turn();
+        diag_at(DIAG_EVENTS);
+        if (diag_turns == 600 && getenv("MVC2_DIAG_TEST") != NULL) {
+            /* the log's crash and stall notes, tried: crash or stall */
+            if (strcmp(getenv("MVC2_DIAG_TEST"), "crash") == 0) {
+                volatile int* volatile nowhere = NULL;
+                *nowhere = 1;
+            } else {
+                uint64_t until = mister_us() + 7000000u;
+                while (mister_us() < until) {
+                    sleep(1);   /* again after the watchdog's signal cuts it short */
+                }
+            }
+        }
         pause_poll();
         settings_poll();
         if (restart_req && restart_fresh) {
@@ -1169,6 +1211,7 @@ int main(int argc, char** argv) {
             }
             test_settings_started();
             rd_begin_frame();
+            diag_idle();
         }
         if (paused) {
             pause_frame();
@@ -1177,6 +1220,7 @@ int main(int argc, char** argv) {
             }
             frame_start = 0;
             gap.at = 0;
+            diag_idle();
             continue;
         }
         if (test_open) {
@@ -1195,6 +1239,7 @@ int main(int argc, char** argv) {
             }
             frame_start = 0;
             gap.at = 0;     /* the menu's frames are no stall */
+            diag_idle();
             continue;
         }
         waited = mister_audio_wait_us;
@@ -1248,10 +1293,12 @@ int main(int argc, char** argv) {
         } else
 #endif
         {
+            diag_at(DIAG_GAME);
             state_test_before(&input, 0);
             naomi_run_frame();
             state_test_after(&input);
         }
+        diag_at(DIAG_SOUND);
         sounded = span_us();
         span_add(T_CPU, span_cpu() - cpu - (present_cpu - cpu_presenting));
         mister_prof_phase = 2;
@@ -1307,6 +1354,11 @@ int main(int argc, char** argv) {
 #endif
     snd_close();
     mister_audio_close();
+    diag_at(DIAG_EXIT);
+    diag_stop();
+    if (nl_tex_collisions > 5) {
+        host_log("tex: %u sources with one hash in all, told apart by their bytes", nl_tex_collisions);
+    }
     mister_gl_exit();
     if (stat_every != 0) {
         host_stub_report();

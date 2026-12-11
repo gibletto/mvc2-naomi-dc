@@ -42,6 +42,21 @@ static void (*pnd_close)(void);
 static void* (*pnd_get_proc)(const char* name);
 static const void* (*pnd_get_stats)(void);
 static const volatile uint32_t* counters;
+
+/* pnd_gl_get_stats' struct as far as driver 0.5.27 has it (its pinedra_gl.h), read only from a driver that new: its
+   counters of frames gone wrong, for the log */
+typedef struct {
+    uint32_t frame, fence;
+    uint64_t draws, triangles_in, triangles_out, clipped, vertex_bytes, state_packets;
+    uint64_t tex_uploads, tex_upload_bytes, tex_binds, clears;
+    uint64_t unsupported;
+    uint32_t snapshots, short_queues, bin_overflow, tri_frame_max, tri_frame_max_at;
+    uint64_t vtx_frame_max;
+    uint32_t tex_heap_top, tex_heap_waits, vtx_borrows;
+    uint64_t vtx_dropped;
+} PND_STATS;
+
+static const volatile PND_STATS* stats;
 static int opened, vsynced;
 static int crop_used = -1;      /* the lines cut at the top and bottom, -1 without the core */
 
@@ -51,6 +66,7 @@ static void* gl_proc(const char* name) {
 }
 
 static void close_gl(void) {
+    stats = NULL;
     if (opened) {
         rd_gl1_quit();
         pnd_close();
@@ -145,6 +161,18 @@ static int open_gl(void) {
         pnd_swap_interval(vsynced);
     }
     counters = pnd_get_stats != NULL ? pnd_get_stats() : NULL;
+    {
+        /* the driver's version from GL_VERSION, "1.4 Pinedra 0.5.78" */
+        const char* (*get_string)(unsigned);
+        const char* v;
+        int a, b, c;
+        *(void**)&get_string = gl_proc("glGetString");
+        v = get_string != NULL ? get_string(0x1F02) : NULL;
+        v = v != NULL ? strstr(v, "Pinedra ") : NULL;
+        if (v != NULL && sscanf(v + 8, "%d.%d.%d", &a, &b, &c) == 3 && (a > 0 || b > 5 || (b == 5 && c >= 27))) {
+            stats = (const volatile PND_STATS*)counters;
+        }
+    }
     /* RGBA8 (the driver's 16-bit path costs its thread more), sprite tiles pooled, the opaque list nearest first,
        mipmaps for the stages' textures, big 3D triangles cut on a screen grid for the core's depth slopes; and where
        the driver has them, the translucent list ordered by the driver and the palettes expanded by it, both on its
@@ -582,7 +610,72 @@ int mister_gl_vsynced(void) {
     return (opened || piped) && vsynced;
 }
 
+/* once a second, from diag's thread: a counter of frames gone wrong that changed, each at most once a minute (the
+   rest summed into its next line). Read twice, and left for the next second unless both reads agree: the driver's
+   thread writes them as they are read */
+enum { W_IGNORED, W_OVERFLOW, W_DROPPED, W_BORROWS, W_WAITS, W_SNAPSHOTS, W_KINDS };
+
+void mister_gl_watch(void) {
+    static PND_STATS told;
+    static unsigned second, quiet_until[W_KINDS];
+    PND_STATS a, b;
+    second++;
+    if (stats == NULL) {
+        return;
+    }
+    memcpy(&a, (const void*)stats, sizeof a);
+    memcpy(&b, (const void*)stats, sizeof b);
+    if (a.unsupported != b.unsupported || a.bin_overflow != b.bin_overflow || a.vtx_dropped != b.vtx_dropped ||
+        a.vtx_borrows != b.vtx_borrows || a.tex_heap_waits != b.tex_heap_waits || a.frame != b.frame) {
+        return;
+    }
+    if (a.unsupported != told.unsupported && second >= quiet_until[W_IGNORED]) {
+        host_log("pinedra: %llu GL calls the driver ignored, by frame %u (%llu in all)",
+                 (unsigned long long)(a.unsupported - told.unsupported), a.frame, (unsigned long long)a.unsupported);
+        told.unsupported = a.unsupported, quiet_until[W_IGNORED] = second + 60;
+    }
+    if (a.bin_overflow != told.bin_overflow && a.bin_overflow != 0 && second >= quiet_until[W_OVERFLOW]) {
+        host_log("pinedra: the core's bin heap overflowed in frame %u: parts of that frame's picture missing",
+                 a.bin_overflow);
+        told.bin_overflow = a.bin_overflow, quiet_until[W_OVERFLOW] = second + 60;
+    }
+    if (a.vtx_dropped != told.vtx_dropped && second >= quiet_until[W_DROPPED]) {
+        host_log("pinedra: %llu draws dropped, their vertex data past the driver's buffers, by frame %u (%llu in all)",
+                 (unsigned long long)(a.vtx_dropped - told.vtx_dropped), a.frame, (unsigned long long)a.vtx_dropped);
+        told.vtx_dropped = a.vtx_dropped, quiet_until[W_DROPPED] = second + 60;
+    }
+    if (a.vtx_borrows != told.vtx_borrows && second >= quiet_until[W_BORROWS]) {
+        host_log("pinedra: %u frames' vertex data took the other buffers, by frame %u (%u in all)",
+                 a.vtx_borrows - told.vtx_borrows, a.frame, a.vtx_borrows);
+        told.vtx_borrows = a.vtx_borrows, quiet_until[W_BORROWS] = second + 60;
+    }
+    if (a.tex_heap_waits != told.tex_heap_waits && second >= quiet_until[W_WAITS]) {
+        host_log("pinedra: %u texture loads waited for frames in flight to free the heap, by frame %u (%u in all; the "
+                 "heap's top %u KB)", a.tex_heap_waits - told.tex_heap_waits, a.frame, a.tex_heap_waits,
+                 a.tex_heap_top >> 10);
+        told.tex_heap_waits = a.tex_heap_waits, quiet_until[W_WAITS] = second + 60;
+    }
+    if (a.snapshots > 3500 && second >= quiet_until[W_SNAPSHOTS]) {
+        host_log("pinedra: frame %u took %u state snapshots, of the core's 4,096", a.frame, a.snapshots);
+        quiet_until[W_SNAPSHOTS] = second + 60;
+    }
+}
+
+/* the driver's counters at the end, for the log */
+static void stats_report(void) {
+    PND_STATS a;
+    if (stats == NULL) {
+        return;
+    }
+    memcpy(&a, (const void*)stats, sizeof a);
+    host_log("pinedra: %u frames, %u with its queues short; %llu GL calls ignored, bin heap overflow %s%.0u, %llu draws "
+             "dropped, %u frames borrowing vertex buffers; the texture heap's top %u KB, %u loads waited for it",
+             a.frame, a.short_queues, (unsigned long long)a.unsupported, a.bin_overflow != 0 ? "last in frame " : "none",
+             a.bin_overflow, (unsigned long long)a.vtx_dropped, a.vtx_borrows, a.tex_heap_top >> 10, a.tex_heap_waits);
+}
+
 void mister_gl_exit(void) {
+    stats_report();
     if (piped) {
         pthread_mutex_lock(&lock);
         quit = 1;

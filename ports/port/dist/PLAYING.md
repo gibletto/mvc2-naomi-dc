@@ -33,9 +33,10 @@ tells you what and where. Put it there and press Enter.
 
 5 is coin, 9 is service.
 
-- **F1** (or Back with the right shoulder held): the controls screen. Enter sets a control from the next key or
-  button you press, Delete puts back its default, Escape closes. It also sets the renderer, picture, sprites, HUD
-  and full screen.
+- **F1** (or Back with the right shoulder held): the menu, on three pages (Tab or a shoulder button turns the page).
+  CONTROLS: Enter sets a control from the next key or button you press, Delete puts back its default. SETTINGS: the
+  renderer, picture, sprites, HUD, full screen, the sound, UNLOCK ALL, the test menu and a restart (UNLOCK ALL waits
+  for one, so it has a `*`). NETPLAY: see Netplay below. Escape closes.
 - **F2:** the arcade's test menu, with its game data and settings (difficulty, timer, free play and so on). Arrows
   choose, Enter sets, Escape goes back. SAVE & EXIT keeps them for the next game.
 - **F3:** frame times.
@@ -139,9 +140,9 @@ The timer, gauges, words and menus:
 - **F11** or **Alt+Enter** toggles full screen, using the kind you picked last (saved as `fullscreen_kind`).
 - **Speed:** `rate` in `mvc2.cfg`: `arcade`, `arcade15`, `dc` (the default) or a number from 57 to 61. See
   [As the arcade](#as-the-arcade) below.
-- **Sound output:** F1's SOUND OUTPUT, or `audio_device`, by name. On Windows the game takes the output for itself
-  (SOUND MODE, `audio_exclusive`) for the least delay. See [As the arcade](#as-the-arcade).
-- **Volume:** F1's SOUND VOLUME, or `volume`, from 0 (off) to 100 (the default). In exclusive mode some sound cards
+- **Sound output:** F1's OUTPUT, or `audio_device`, by name. On Windows the game takes the output for itself
+  (MODE, `audio_exclusive`) for the least delay. See [As the arcade](#as-the-arcade).
+- **Volume:** F1's VOLUME, or `volume`, from 0 (off) to 100 (the default). In exclusive mode some sound cards
   ignore Windows' volume, so turn the game down here.
 
 ### Unlock
@@ -163,11 +164,20 @@ stage lights or visuals on another program or machine. It sends each team's char
 who's on point, the hyper combo gauge and hypers, the combo count, the clock and the winner. It's off by default and
 costs nothing while off. OSC.md in the source lists the messages.
 
-### Console (Windows)
+### The log
 
-`console = yes` opens a console window next to the game showing what it reports: the data it found, the controllers,
-and why it stopped if it does. Off by default. Started from a terminal, the game writes there anyway. To save it to
-a file: `mvc2.exe > log.txt 2>&1` in cmd, or `.\mvc2.exe 2>&1 | Out-File log.txt` in PowerShell.
+Each run writes `mvc2.log` next to the game: the data it found, the renderer, the sound output, the controllers, and
+why it stopped if it does. The run before is kept as `mvc2.old.log`. Nothing needs turning on.
+
+- **Slowdown:** a minute with any late frames gets a line saying how many and the worst one, and the exit adds a
+  summary of the whole run.
+- **Freezes:** if the game stops for 5 seconds or more, the log says where it was stuck.
+- **Crashes:** the log says where, and `mvc2-crash.dmp` is written next to it.
+
+Attach `mvc2.log` (and `mvc2-crash.dmp`, if there is one) to a bug report. If you've started the game again since,
+send `mvc2.old.log` instead.
+
+`console = yes` (Windows) also opens a console window showing the log as it's written. Off by default.
 
 ## As the arcade
 
@@ -181,7 +191,7 @@ renderer = gpu
 sprites = texel
 scale = integer
 resolution = 4.2
-# your sound card's own output, as F1's SOUND OUTPUT or the log names it
+# your sound card's own output, as F1's OUTPUT or the log names it
 audio_device = Speakers
 audio_exclusive = on
 ```
@@ -196,8 +206,8 @@ audio_exclusive = on
   `resolution = 4.2` the picture is 2688 by 2016 on a 4K display, and each pixel of a character is 7 by 9 screen
   pixels.
 - **Sound on time.** Exclusive mode (`audio_exclusive = on`, the default) gets the sound out faster than Windows'
-  mixer: about 30 ms instead of 90 on one test card. Pick your sound card's own output in F1's SOUND OUTPUT and check
-  SOUND MODE says EXCLUSIVE. A virtual device (like an ASIO host's virtual input) adds its own buffer, enough to hear
+  mixer: about 30 ms instead of 90 on one test card. Pick your sound card's own output in F1's OUTPUT and check
+  MODE says EXCLUSIVE. A virtual device (like an ASIO host's virtual input) adds its own buffer, enough to hear
   the sound lag behind the picture. Exclusive mode mutes other programs on that output while the game has it. If it's
   refused, or the log says the output is "in use", another program has it, or an ASIO host is running it at another
   sample rate. Fix that by setting the output's format to that rate, such as 44100 Hz (Windows Sound settings, the
@@ -212,7 +222,7 @@ pause are off while playing. Escape leaves.
 
 A New 3DS or New 2DS XL can play too, from its bottom screen's NETPLAY button (see its `3DS.md`).
 
-**From the game:** F1, then **Netplay**:
+**From the game:** F1, then Tab to the **NETPLAY** page:
 
 - **Host:** the game restarts and waits for the other player, showing your code. Ctrl+C (or Y on a pad) copies it.
   Send it to them. On the same network they don't need it.
@@ -231,7 +241,7 @@ on their screen, and then both routers let the other side in.
 
 - `mvc2 --host` (or `--host PORT`) hosts.
 - `mvc2 --join CODE`, `mvc2 --join IP:PORT` or `mvc2 --join lan` joins.
-- `mvc2 mvc2://join/CODE` opens the Netplay page with the code filled in. The player presses Enter to join. A
+- `mvc2 mvc2://join/CODE` opens F1's NETPLAY page with the code filled in. The player presses Enter to join. A
   `mvc2://` link handler can pass this to the game.
 
 **In `mvc2.cfg`**, for a machine that should always host or join, and for the mode and delay:

@@ -1,5 +1,7 @@
 /*
- * menu_sdl.c  The controls screen (F1): each player's keys and buttons, the renderer, full screen, the sound's output, mode and volume, netplay (netmenu_sdl.c), and exit, over the paused game
+ * menu_sdl.c  The F1 menu over the paused game, on its pages: CONTROLS (each player's keys and buttons), SETTINGS
+ * (the picture, full screen, the sound's output, mode and volume, unlock all, the test menu, a restart and exit)
+ * and NETPLAY (netmenu_sdl.c)
  */
 
 #include <stdio.h>
@@ -22,6 +24,7 @@ enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16 };     /* 28 line
 #define WHITE 0xFFFFFFFFu
 #define YELLOW 0xFFFFE040u
 #define GREY 0xFFA0A0A0u
+#define HEAD 0xFF707888u    /* the groups' names and the other page's */
 
 static uint32_t* dst;
 static int dst_w, dst_h;
@@ -39,16 +42,47 @@ static const char* const labels[ACTIONS] = {
     "LIGHT KICK", "HEAVY KICK", "ASSIST 2", "START", "COIN",
 };
 
+/* CONTROLS has the keys and ROW_DEFAULTS, SETTINGS the rest; NETPLAY has rows of its own */
 enum {
-    ROW_RENDERER = ACTIONS, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_FULL, ROW_OUTPUT, ROW_MODE, ROW_VOLUME, ROW_DEFAULTS,
+    PAGE_CONTROLS, PAGE_SETTINGS,
 #ifdef MVC2_NETPLAY
-    ROW_NETPLAY,
+    PAGE_NETPLAY,
 #endif
-    ROW_DONE, ROW_EXIT, ROWS
+    PAGES
+};
+enum {
+    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_FULL, ROW_OUTPUT, ROW_MODE, ROW_VOLUME,
+    ROW_UNLOCK, ROW_TEST, ROW_RESTART, ROW_DONE, ROW_EXIT, ROWS
 };
 
+/* the line each row is on; the lines between are gaps and the groups' names */
 static int row_line(int a) {
-    return 2 + a;
+    static const int settings[ROWS - ROW_RENDERER] = {
+        3, 4, 5, 6, 7,      /* DISPLAY */
+        10, 11, 12,         /* SOUND */
+        15, 16, 17,         /* GAME */
+        19, 20,
+    };
+    return a < ACTIONS ? 4 + a : a == ROW_DEFAULTS ? 17 : settings[a - ROW_RENDERER];
+}
+
+/* unlock= as mvc2.cfg has it; the game takes it at its start */
+static int unlock_saved(void) {
+    const char* v = config_get("unlock");
+    return v != NULL && strcmp(v, "all") == 0;
+}
+
+static int unlock_waiting(void) {
+    return unlock_saved() != (host_unlock != 0);
+}
+
+static int is_arcade(void) {
+    return strstr(game_title(), "Dreamcast") == NULL;
+}
+
+/* rows that can't be chosen now: the test menu is the arcade's */
+static int row_off(int a) {
+    return a == ROW_TEST && !is_arcade();
 }
 
 static const char* const pictures[] = { "exact", "fast", "lite+fast", "fast+half" };
@@ -213,7 +247,7 @@ static const char* setting(int a, char* buf, size_t size) {
         snprintf(buf, size, "%s", kinds[fullscreen_kind()]);
     } else if (a == ROW_OUTPUT) {
         /* N/A: not there or didn't open, the default playing; cut to the screen's width */
-        size_t fit = (size_t)((dst_w - LEFT - LEFT / 2) / CW - 13 - 4);
+        size_t fit = (size_t)((dst_w - LEFT - LEFT / 2) / CW - 14 - 4);
         snprintf(buf, size, "%s%s", sdl_audio_on_default() ? "N/A: " : "", output());
         if (fit >= 3 && fit < size && strlen(buf) > fit) {
             strcpy(buf + fit - 2, "..");
@@ -224,6 +258,8 @@ static const char* setting(int a, char* buf, size_t size) {
         snprintf(buf, size, "%s", sdl_audio_mode() >= 0 ? modes[sdl_audio_mode()] : "SHARED  (WINDOWS ONLY)");
     } else if (a == ROW_VOLUME) {
         snprintf(buf, size, "%d%s", snd_volume(), snd_volume() == 0 ? "  (OFF)" : "");
+    } else if (a == ROW_UNLOCK) {
+        snprintf(buf, size, "%s", unlock_saved() ? "ON" : "OFF");
     } else if (renderer_kind() != RENDERER_SOFT) {
         /* OpenGL: the resolution, not the aa */
         int i = gpu_picture(), w = 0, h = 0;
@@ -242,7 +278,8 @@ static const char* setting(int a, char* buf, size_t size) {
     return buf;
 }
 
-static int open_, player, row, waiting;
+static int open_, page, player, row, waiting;
+static int ask;             /* MENU_ASK_*, for main_sdl.c */
 static int nav_axis[2];     /* so a push moves once */
 
 int menu_active(void) {
@@ -251,7 +288,7 @@ int menu_active(void) {
 
 #ifdef MVC2_NETPLAY
 void menu_open_join(const char* code) {
-    open_ = 1, player = 0, row = ROW_NETPLAY, waiting = 0;
+    open_ = 1, page = PAGE_NETPLAY, player = 0, row = 0, waiting = 0;
     netmenu_open_code(code);
 }
 #endif
@@ -283,43 +320,50 @@ void menu_draw(uint32_t* frame, int w, int h) {
     SDL_Gamepad* pad = input_pad(player);
     int i, a, n;
     dst = frame, dst_w = w, dst_h = h;
+    for (i = 0; i < w * h; i++) {
+        frame[i] = 0xFF000000u | ((frame[i] >> 4) & 0x0F0F0Fu);     /* a sixteenth, so the menu reads over anything */
+    }
+    draw_text(0, 0, "CONTROLS", page == PAGE_CONTROLS ? WHITE : HEAD);
+    draw_text(11, 0, "SETTINGS", page == PAGE_SETTINGS ? WHITE : HEAD);
 #ifdef MVC2_NETPLAY
-    if (netmenu_active()) {
+    draw_text(22, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
+    if (page == PAGE_NETPLAY) {
+        draw_text(34, 0, "TAB/LB/RB PAGE", GREY);
         netmenu_draw(frame, w, h);
         return;
     }
 #endif
-    for (i = 0; i < w * h; i++) {
-        frame[i] = 0xFF000000u | ((frame[i] >> 2) & 0x3F3F3Fu);
+    draw_text(34, 0, "TAB/LB/RB PAGE", GREY);
+    if (page == PAGE_SETTINGS) {
+        draw_text(0, 2, "DISPLAY", HEAD);
+        draw_text(0, 9, "SOUND", HEAD);
+        draw_text(0, 14, "GAME", HEAD);
+        for (a = ROW_RENDERER; a < ROWS; a++) {
+            uint32_t color = row_off(a) ? GREY : a == row ? YELLOW : WHITE;
+            const char* name = a == ROW_RENDERER ? "RENDERER" : a == ROW_PICTURE ? "PICTURE" : a == ROW_SPRITES ? "SPRITES"
+                               : a == ROW_HUD ? "HUD" : a == ROW_FULL ? "FULL SCREEN" : a == ROW_OUTPUT ? "OUTPUT"
+                               : a == ROW_MODE ? "MODE" : a == ROW_VOLUME ? "VOLUME" : a == ROW_UNLOCK ? "UNLOCK ALL*"
+                               : a == ROW_TEST ? "TEST MENU" : a == ROW_DONE ? "DONE" : a == ROW_EXIT ? "EXIT THE GAME"
+                               : unlock_waiting() ? "RESTART TO TAKE THE CHANGES" : "RESTART THE GAME";
+            draw_text(1, row_line(a), name, color);     /* under its group's name */
+            if (a <= ROW_UNLOCK) {
+                snprintf(line, sizeof line, "< %s >%s", setting(a, one, sizeof one),
+                         a == ROW_UNLOCK && unlock_waiting() ? "  (NEW)" : "");
+                draw_text(14, row_line(a), line, color);
+            } else if (a == ROW_TEST) {
+                draw_text(14, row_line(a), row_off(a) ? "F2  (ARCADE ONLY)" : "F2", color);
+            }
+        }
+        draw_text(0, 23, "* NEEDS A RESTART", GREY);
+        draw_text(0, 26, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE", GREY);
+        draw_text(0, 27, "ENTER/A SELECT   ESC/B DONE", GREY);
+        return;
     }
-    snprintf(line, sizeof line, "CONTROLS     < PLAYER %d >", player + 1);
-    draw_text(0, 0, line, WHITE);
-    draw_text(0, 1, pad != NULL ? SDL_GetGamepadName(pad) : "NO CONTROLLER", GREY);
-    for (a = 0; a < ROWS; a++) {
+    snprintf(line, sizeof line, "< PLAYER %d >", player + 1);
+    draw_text(0, 2, line, WHITE);
+    draw_text(13, 2, pad != NULL ? SDL_GetGamepadName(pad) : "NO CONTROLLER", GREY);
+    for (a = 0; a < ACTIONS; a++) {
         uint32_t color = a == row ? YELLOW : WHITE;
-        if (a == ROW_DEFAULTS) {
-            draw_text(0, row_line(a), "SET TO DEFAULT", color);
-            continue;
-        }
-#ifdef MVC2_NETPLAY
-        if (a == ROW_NETPLAY) {
-            draw_text(0, row_line(a), "NETPLAY", color);
-            continue;
-        }
-#endif
-        if (a == ROW_DONE || a == ROW_EXIT) {
-            draw_text(0, row_line(a), a == ROW_DONE ? "DONE" : "EXIT THE GAME", color);
-            continue;
-        }
-        if (a >= ROW_RENDERER && a <= ROW_VOLUME) {
-            draw_text(0, row_line(a),
-                      a == ROW_RENDERER ? "RENDERER" : a == ROW_PICTURE ? "PICTURE" : a == ROW_SPRITES ? "SPRITES"
-                      : a == ROW_HUD ? "HUD" : a == ROW_FULL ? "FULL SCREEN" : a == ROW_OUTPUT ? "SOUND OUTPUT"
-                      : a == ROW_MODE ? "SOUND MODE" : "SOUND VOLUME", color);
-            snprintf(line, sizeof line, "< %s >", setting(a, one, sizeof one));
-            draw_text(13, row_line(a), line, color);
-            continue;
-        }
         draw_text(0, row_line(a), labels[a], color);
         if (waiting && a == row) {
             draw_text(13, row_line(a), "PRESS A KEY OR BUTTON (ESC: NO CHANGE)", YELLOW);
@@ -333,8 +377,9 @@ void menu_draw(uint32_t* frame, int w, int h) {
         }
         draw_text(13, row_line(a), n > 0 ? line : "-", color);
     }
-    draw_text(0, row_line(ROWS), "UP/DOWN CHOOSE   LEFT/RIGHT PLAYER OR SETTING", GREY);
-    draw_text(0, row_line(ROWS) + 1, "ENTER/A SET   DEL/X DEFAULT   ESC/B DONE", GREY);
+    draw_text(0, row_line(ROW_DEFAULTS), "SET TO DEFAULT", row == ROW_DEFAULTS ? YELLOW : WHITE);
+    draw_text(0, 26, "UP/DOWN CHOOSE   LEFT/RIGHT PLAYER", GREY);
+    draw_text(0, 27, "ENTER/A SET   DEL/X DEFAULT   ESC/B DONE", GREY);
 }
 
 static void close_menu(void) {
@@ -348,12 +393,45 @@ static void take(const BINDING* b) {
     waiting = 0;
 }
 
+/* the next page or the one before, at its first row */
+static void turn_page(int way) {
+    page = (page + way + PAGES) % PAGES;
+    row = page == PAGE_CONTROLS ? 0 : ROW_RENDERER;
+#ifdef MVC2_NETPLAY
+    if (page == PAGE_NETPLAY) {
+        netmenu_open();
+    }
+#endif
+}
+
+/* up or down a row on this page, round, past the rows that are off */
+static void move(int way) {
+    int first = page == PAGE_CONTROLS ? 0 : ROW_RENDERER, count = page == PAGE_CONTROLS ? ROW_DEFAULTS + 1 : ROWS - ROW_RENDERER;
+    do {
+        row = first + (row - first + way + count) % count;
+    } while (row_off(row));
+}
+
+int menu_take_ask(void) {
+    int a = ask;
+    ask = MENU_ASK_NONE;
+    return a;
+}
+
 static void act(int up, int down, int left, int right, int enter, int reset, int back) {
     int a;
-    if (up) {
-        row = (row + ROWS - 1) % ROWS;
-    } else if (down) {
-        row = (row + 1) % ROWS;
+    if (up || down) {
+        move(up ? -1 : 1);
+    } else if ((left || right || enter) && row == ROW_UNLOCK) {
+        config_set("unlock", unlock_saved() ? "off" : "all");
+    } else if (enter && row == ROW_TEST) {
+        close_menu();
+        ask = MENU_ASK_TEST;
+    } else if (enter && row == ROW_RESTART) {
+        close_menu();
+        ask = MENU_ASK_RESTART;
+    } else if (page == PAGE_SETTINGS && (left || right) && row > ROW_UNLOCK) {
+        /* no value here */
     } else if ((left || right) && row == ROW_PICTURE) {
         change_picture(right ? 1 : -1);
     } else if ((left || right || enter) && row == ROW_SPRITES) {
@@ -385,10 +463,6 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         SDL_Event quit = { SDL_EVENT_QUIT };
         close_menu();
         SDL_PushEvent(&quit);
-#ifdef MVC2_NETPLAY
-    } else if (enter && row == ROW_NETPLAY) {
-        netmenu_open();
-#endif
     } else if (enter && row == ROW_DEFAULTS) {
         for (a = 0; a < ACTIONS; a++) {
             input_defaults(player, a);
@@ -405,19 +479,32 @@ int menu_event(const SDL_Event* e) {
     if (!open_) {
         int pl;
         if (e->type == SDL_EVENT_KEY_DOWN && key_scancode(e) == SDL_SCANCODE_F1 && !e->key.repeat) {
-            open_ = 1, player = 0, row = 0, waiting = 0;
+            open_ = 1, page = PAGE_CONTROLS, player = 0, row = 0, waiting = 0;
             return 1;
         }
         if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (pl = input_pad_player(e->gbutton.which)) >= 0 &&
             input_menu_combo(pl)) {
-            open_ = 1, player = pl, row = 0, waiting = 0;
+            open_ = 1, page = PAGE_CONTROLS, player = pl, row = 0, waiting = 0;
             return 1;
         }
         return 0;
     }
 #ifdef MVC2_NETPLAY
-    if (netmenu_active()) {
-        return netmenu_event(e);
+    if (page == PAGE_NETPLAY && !netmenu_editing()) {
+        /* the page's own keys, but for the page turns */
+        int tab = e->type == SDL_EVENT_KEY_DOWN && key_scancode(e) == SDL_SCANCODE_TAB && !e->key.repeat;
+        int shoulder = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+                       (e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ||
+                        e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+        if (!tab && !shoulder) {
+            int took = netmenu_event(e);
+            if (!netmenu_active()) {
+                close_menu();
+            }
+            return took;
+        }
+    } else if (page == PAGE_NETPLAY) {
+        return netmenu_event(e);    /* B there only stops the editing */
     }
 #endif
     if (waiting) {
@@ -438,7 +525,12 @@ int menu_event(const SDL_Event* e) {
         }
         return e->type != SDL_EVENT_QUIT;
     }
-    if (e->type == SDL_EVENT_KEY_DOWN) {
+    if (e->type == SDL_EVENT_KEY_DOWN && key_scancode(e) == SDL_SCANCODE_TAB && !e->key.repeat) {
+        turn_page(key_shift(e) ? -1 : 1);
+    } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ||
+                                                            e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) {
+        turn_page(e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : 1);
+    } else if (e->type == SDL_EVENT_KEY_DOWN) {
         SDL_Scancode k = key_scancode(e);
         act(k == SDL_SCANCODE_UP, k == SDL_SCANCODE_DOWN, k == SDL_SCANCODE_LEFT, k == SDL_SCANCODE_RIGHT,
             (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && !e->key.repeat,

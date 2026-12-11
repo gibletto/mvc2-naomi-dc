@@ -16,7 +16,7 @@
 #include "menu_font.h"
 #include "netmenu_sdl.h"
 
-enum { SCALE = 2, CW = 6 * SCALE, CH = 17, LEFT = 32, TOP = 16, FIELD = 40 };
+enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16, FIELD = 40 };     /* the F1 menu's lines */
 
 #ifdef MVC2_SDL3
 #define key_mods(e) ((e)->key.mod)
@@ -34,6 +34,7 @@ enum { SCALE = 2, CW = 6 * SCALE, CH = 17, LEFT = 32, TOP = 16, FIELD = 40 };
 #define YELLOW 0xFFFFE040u
 #define GREY 0xFFA0A0A0u
 #define RED 0xFFFF9080u
+#define HEAD 0xFF707888u    /* the groups' names, as in the F1 menu */
 
 static uint32_t* dst;
 static int dst_w, dst_h;
@@ -194,7 +195,7 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
 
 /* ---- the page ---- */
 
-enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROW_BACK, ROWS };
+enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROWS };
 
 /* net_mode: rollback or delay (no rollback); net_delay: one of DELAYS */
 static int mode_delay(void) {
@@ -226,6 +227,10 @@ static int nav_axis[2];
 
 int netmenu_active(void) {
     return open_;
+}
+
+int netmenu_editing(void) {
+    return row == ROW_JOIN && join.editing;
 }
 
 static int joinable(const char* text) {
@@ -305,42 +310,44 @@ static void act(int up, int down, int left, int right, int enter, int back) {
         config_set("net_mode", mode_delay() ? "rollback" : "delay");
     } else if ((left || right || enter) && row == ROW_DELAY) {
         delay_turn(left ? -1 : 1);
-    } else if (back || (enter && row == ROW_BACK)) {
+    } else if (back) {
         open_ = 0;
     }
 }
 
 void netmenu_draw(uint32_t* frame, int w, int h) {
-    static const char* const names[ROWS] = { "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE", "DELAY",
-                                             "BACK" };
-    static const int lines[ROWS] = { 3, 5, 7, 10, 11, 13 };
+    static const char* const names[ROWS] = { "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE",
+                                             "INPUT DELAY" };
+    static const int lines[ROWS] = { 3, 4, 5, 9, 10 };     /* the code's field under JOIN WITH CODE OR IP */
     char value[32], hint[48];
     int i, d;
-    begin(frame, w, h);
+    dst = frame, dst_w = w, dst_h = h;
+    text_at(0, 2, "PLAY", HEAD);
+    text_at(0, 8, "OPTIONS", HEAD);
     for (i = 0; i < ROWS; i++) {
         uint32_t color = i == row ? YELLOW : WHITE;
-        text_at(0, lines[i], names[i], color);
+        text_at(1, lines[i], names[i], color);     /* under its group's name */
     }
-    text_at(8, lines[ROW_MODE], mode_delay() ? "< NO ROLLBACK >" : "< ROLLBACK >", row == ROW_MODE ? YELLOW : WHITE);
+    text_at(14, lines[ROW_MODE], mode_delay() ? "< NO ROLLBACK >" : "< ROLLBACK >", row == ROW_MODE ? YELLOW : WHITE);
     d = delay_now();
     snprintf(value, sizeof value, d == 0 ? "< AUTO >" : d == 1 ? "< AUTO (PREFER DELAY) >" :
              d == 2 ? "< AUTO (PREFER ROLLBACK) >" : "< %s >", DELAYS[d]);
-    text_at(8, lines[ROW_DELAY], value, row == ROW_DELAY ? YELLOW : WHITE);
+    text_at(14, lines[ROW_DELAY], value, row == ROW_DELAY ? YELLOW : WHITE);
     field_draw(&join, lines[ROW_JOIN] + 1, row == ROW_JOIN ? YELLOW : GREY, row == ROW_JOIN);
     if (note[0] != 0) {
-        text_at(0, 15, note, RED);
+        text_at(1, 12, note, RED);
     }
     if (row == ROW_JOIN && join.editing) {
-        text_at(0, 24, "UP/DOWN LETTER   LEFT/RIGHT MOVE", GREY);
-        text_at(0, 25, "A JOIN   B DONE", GREY);
-    } else if (row == ROW_JOIN) {
-        text_at(0, 24, "TYPE OR CTRL+V   A ON A PAD EDITS", GREY);
-        text_at(0, 25, "ENTER JOIN   ESC/B BACK", GREY);
+        text_at(0, 26, "UP/DOWN LETTER   LEFT/RIGHT MOVE", GREY);
+        text_at(0, 27, "A JOIN   B DONE", GREY);
+        return;
+    }
+    if (row == ROW_JOIN) {
+        text_at(0, 23, "TYPE OR CTRL+V   A ON A PAD EDITS", GREY);
     } else if (row == ROW_MODE) {
         text_at(0, 22, "NO ROLLBACK: EACH FRAME WAITS FOR THE", GREY);
         text_at(0, 23, "OTHER SIDE. FOR A WIRED LAN. IF EITHER", GREY);
         text_at(0, 24, "SIDE PICKS IT, BOTH PLAY IT", GREY);
-        text_at(0, 25, "LEFT/RIGHT CHANGE   ESC/B BACK", GREY);
     } else if (row == ROW_DELAY) {
         if (mode_delay()) {
             text_at(0, 23, "NO ROLLBACK: BOTH SIDES PLAY THE", GREY);
@@ -354,10 +361,9 @@ void netmenu_draw(uint32_t* frame, int w, int h) {
                     GREY);
             text_at(0, 24, "ONLY CHANGES YOUR SIDE, NOT THEIRS", GREY);
         }
-        text_at(0, 25, "LEFT/RIGHT CHANGE   ESC/B BACK", GREY);
-    } else {
-        text_at(0, 25, "ENTER/A SELECT   ESC/B BACK", GREY);
     }
+    text_at(0, 26, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE", GREY);
+    text_at(0, 27, row == ROW_JOIN ? "ENTER/A JOIN   ESC/B DONE" : "ENTER/A SELECT   ESC/B DONE", GREY);
 }
 
 int netmenu_event(const SDL_Event* e) {

@@ -337,6 +337,32 @@ static void keep_source(NL_TEX* t, const void* src, size_t bytes) {
 
 static void retire(void* texels);
 
+/* two sources with one hash, told apart by their bytes: the first few logged, all counted */
+unsigned nl_tex_collisions;
+
+static void collided(const NL_TEX* t) {
+    if (++nl_tex_collisions <= 5) {
+        host_log("tex: two sources with one hash, told apart by their bytes (slot %d, %dx%d, type %04X)%s",
+                 (int)(t - nl_tex), t->tex.width, t->tex.height, (unsigned)t->type & 0xFFFF,
+                 nl_tex_collisions == 5 ? "; more are only counted" : "");
+    }
+}
+
+/* 1 unless t keeps its source (keep_source) and it isn't these n bytes: where the bytes are kept, a hash's match is
+   checked by them */
+static int same_kept(const NL_TEX* t, const void* src, size_t bytes, size_t n) {
+    size_t kept = source_kept(t->type, t->tex.width, t->tex.height);
+    if (kept == 0 || t->tex.corner != 0 || t->tex.texels == NULL) {
+        return 1;
+    }
+    if (memcmp((const uint8_t*)t->tex.texels + source_at(t->type, t->tex.width, t->tex.height, bytes), src,
+               n < kept ? n : kept) == 0) {
+        return 1;
+    }
+    collided(t);
+    return 0;
+}
+
 /* the old texels kept while a frame in flight may read them */
 static void let_go(void* texels) {
     if (nl_tex_fresh) {
@@ -408,11 +434,22 @@ static size_t source_size(int kind, int w, int h) {
 }
 
 #define ROR16(v) ((v) >> 16 | (v) << 16)
+#define ROL(v, k) ((v) << (k) | (v) >> (32 - (k)))
+#define P1 0x9E3779B1u
+#define P2 0x85EBCA77u
+#define P5 0x165667B1u
+
+/* xxHash32's round: the word multiplied, added, rotated and multiplied again. A difference in a word can't be cancelled
+   by the next one's as it could with a single multiply (a top-bit difference stays that bit, and a word after it put it
+   back: two tiles a texel's top bit apart in two places had one hash). */
+static inline uint32_t round32(uint32_t h, uint32_t w) {
+    return ROL(h + w * P2, 13) * P1;
+}
 
 #if defined(__PSP__)
 #define ROR(v, k) ((v) >> (k) | (v) << (32 - (k)))
 
-/* the PSP's: four lanes added, rotated and xored, no multiply until the end (a third faster there) */
+/* the PSP's: four lanes, so that their multiplies overlap */
 static uint64_t source_hash64(const void* src, size_t n) {
     const uint32_t* p = src;
     const uint8_t* b8 = src;
@@ -420,19 +457,19 @@ static uint64_t source_hash64(const void* src, size_t n) {
     size_t i = 0;
     if (((uintptr_t)src & 3) == 0) {
         for (; i + 4 <= n / 4; i += 4) {
-            a = (a ^ p[i]) + ROR(a, 11);
-            b = (b ^ p[i + 1]) + ROR(b, 7);
-            c = (c ^ p[i + 2]) + ROR(c, 13);
-            d = (d ^ p[i + 3]) + ROR(d, 19);
+            a = round32(a, p[i]);
+            b = round32(b, p[i + 1]);
+            c = round32(c, p[i + 2]);
+            d = round32(d, p[i + 3]);
         }
         i *= 4;
     }
     for (; i + 4 <= n; i += 4) {
         memcpy(&w, b8 + i, 4);
-        a = (a ^ w) + ROR(a, 11);
+        a = round32(a, w);
     }
     for (; i < n; i++) {
-        a = (a ^ b8[i]) + ROR(a, 11);
+        a = ROL(a + b8[i] * P5, 11) * P1;
     }
     a = (a ^ ROR(c, 16)) * 0x9E3779B1u;
     b = (b ^ ROR(d, 16)) * 0x85EBCA77u;
@@ -449,19 +486,19 @@ static uint64_t source_hash64(const void* src, size_t n) {
     size_t i = 0;
     if (((uintptr_t)src & 3) == 0) {
         for (; i + 4 <= n / 4; i += 4) {
-            a = (p[i] ^ ROR16(a)) * 0x9E3779B1u;
-            b = (p[i + 1] ^ ROR16(b)) * 0x85EBCA77u;
-            a = (p[i + 2] ^ ROR16(a)) * 0x9E3779B1u;
-            b = (p[i + 3] ^ ROR16(b)) * 0x85EBCA77u;
+            a = round32(a, p[i]);
+            b = round32(b, p[i + 1]);
+            a = round32(a, p[i + 2]);
+            b = round32(b, p[i + 3]);
         }
         i *= 4;
     }
     for (; i + 4 <= n; i += 4) {
         memcpy(&w, b8 + i, 4);
-        a = (w ^ ROR16(a)) * 0x9E3779B1u;
+        a = round32(a, w);
     }
     for (; i < n; i++) {
-        a = (b8[i] ^ ROR16(a)) * 0x9E3779B1u;
+        a = ROL(a + b8[i] * P5, 11) * P1;
     }
     a = (a ^ ROR16(b)) * 0xC2B2AE3Du;
     b = (b ^ ROR16(a)) * 0x27D4EB2Fu;
@@ -475,6 +512,7 @@ uint64_t nl_hash64(const void* src, size_t n) {
 
 static uint64_t loaded_hash[NL_MAX_TEX];    /* nl_tex[i]'s source when it was loaded, while hash_ok */
 static uint8_t hash_ok[NL_MAX_TEX];
+static uint8_t reload_ok[NL_MAX_TEX];       /* reload_source[i] holds nl_tex[i]'s last reload's source (below) */
 
 uint32_t host_fills;
 
@@ -608,6 +646,7 @@ static int tex_load(NL_TEX* t, const NLthd* thd) {
     if (w <= 0 || h <= 0 || w > 1024 || h > 1024) {
         return 0;
     }
+    reload_ok[t - nl_tex] = 0;
     if (mipmapped(kind) && w == h) {
         while ((w >> levels) > 1) {
             levels++;
@@ -632,7 +671,7 @@ static int tex_load(NL_TEX* t, const NLthd* thd) {
     hash = n != 0 ? source_hash64(thd->address, n) : 0;
     if (kept_freed[t - nl_tex]) {
         if (t->type == thd->type && t->tex.width == w && t->tex.height == h && t->tex.levels == levels && n != 0 &&
-            loaded_hash[t - nl_tex] == hash) {
+            loaded_hash[t - nl_tex] == hash && same_kept(t, thd->address, bytes, n)) {
             kept_freed[t - nl_tex] = 0;
             kept_bytes -= t->bytes;
             kept_back++;
@@ -642,7 +681,7 @@ static int tex_load(NL_TEX* t, const NLthd* thd) {
         kept_let_go(t);
     }
     if (t->loaded && t->type == thd->type && t->tex.width == w && t->tex.height == h && t->tex.levels == levels) {
-        if (n != 0 && hash_ok[t - nl_tex] && loaded_hash[t - nl_tex] == hash) {
+        if (n != 0 && hash_ok[t - nl_tex] && loaded_hash[t - nl_tex] == hash && same_kept(t, thd->address, bytes, n)) {
             return 1;                                   /* the same source: the same texels and serial */
         }
         room = source_at(thd->type, w, h, bytes) + source_kept(thd->type, w, h);
@@ -733,12 +772,30 @@ int nl_tex_load(NL_TEX* t, const NLthd* thd) {
 typedef struct {
     uint64_t hash;
     uint32_t serial, used;
-    uint16_t type, width, height;
+    uint16_t type, width, height, length;
 } CACHED;
 
 static CACHED cache[CACHE_SETS][CACHE_WAYS];
 static uint8_t (*cache_texels)[CACHE_WAYS][CACHE_TEXELS];
+static uint8_t (*cache_source)[CACHE_WAYS][CACHE_SOURCE];     /* where texels are kept: the source they were made from */
 static uint32_t cache_clock;
+
+/* each slot's last reload's source, while reload_ok: a hash's match is checked by its bytes */
+static uint8_t* reload_source[NL_MAX_TEX];
+static uint16_t reload_room[NL_MAX_TEX], reload_length[NL_MAX_TEX];
+
+static void reload_keep(size_t at, const uint8_t* src, size_t n) {
+    if (n > reload_room[at]) {
+        free(reload_source[at]);
+        reload_source[at] = host_try_malloc(n);
+        reload_room[at] = reload_source[at] != NULL ? (uint16_t)n : 0;
+    }
+    reload_ok[at] = reload_source[at] != NULL;
+    if (reload_ok[at]) {
+        memcpy(reload_source[at], src, n);
+        reload_length[at] = (uint16_t)n;
+    }
+}
 
 static size_t source_bytes(int kind, int w, int h) {
     switch (kind) {
@@ -798,18 +855,32 @@ static int reload_cached(NL_TEX* t, const uint8_t* src, size_t bytes, size_t dra
     if (n == 0 || n > CACHE_SOURCE || (n & 3) != 0 || bytes > CACHE_TEXELS || t->tex.levels != 0) {
         return 0;
     }
-    if (made && cache_texels == NULL && (cache_texels = host_try_calloc(TEXEL_SETS, sizeof *cache_texels)) == NULL) {
+    if (made && cache_texels == NULL &&
+        ((cache_texels = host_try_calloc(TEXEL_SETS, sizeof *cache_texels)) == NULL ||
+         (cache_source = host_try_calloc(TEXEL_SETS, sizeof *cache_source)) == NULL)) {
+        free(cache_texels);
+        cache_texels = NULL;
         return 0;
     }
-    h = keyed_hash(src, drawn < n ? drawn : n);
-    if (hash_ok[at] && loaded_hash[at] == h) {
-        return 1;       /* the source it has */
+    n = drawn < n ? drawn : n;      /* the bytes that tell one reload from another */
+    h = keyed_hash(src, n);
+    if (hash_ok[at] && loaded_hash[at] == h && reload_ok[at] && reload_length[at] == n) {
+        if (memcmp(reload_source[at], src, n) == 0) {
+            return 1;   /* the source it has */
+        }
+        collided(t);
     }
     sn = made ? h % TEXEL_SETS : h % CACHE_SETS;
     set = cache[sn];
     for (i = 0; i < CACHE_WAYS; i++) {
         CACHED* c = &set[i];
-        if (c->serial != 0 && c->hash == h && c->type == t->type && c->width == t->tex.width && c->height == t->tex.height) {
+        int same = c->serial != 0 && c->hash == h && c->type == t->type && c->width == t->tex.width &&
+                   c->height == t->tex.height && c->length == n;
+        if (same && made && memcmp(cache_source[sn][i], src, n) != 0) {
+            collided(t);
+            same = 0;
+        }
+        if (same) {
             c->used = ++cache_clock;
             if (t->tex.serial != c->serial) {
                 if (made) {
@@ -824,6 +895,7 @@ static int reload_cached(NL_TEX* t, const uint8_t* src, size_t bytes, size_t dra
             }
             loaded_hash[at] = h;
             hash_ok[at] = 1;
+            reload_keep(at, src, n);
             return 1;
         }
         if (e == NULL || c->used < e->used) {
@@ -836,9 +908,11 @@ static int reload_cached(NL_TEX* t, const uint8_t* src, size_t bytes, size_t dra
             return 0;
         }
         memcpy(t->tex.texels, out, bytes);
+        memcpy(cache_source[sn][e - set], src, n);
         HOST_WRITTEN(HOST_W_TEX, bytes);
     }
     keep_source(t, src, bytes);
+    e->length = (uint16_t)n;
     e->type = (uint16_t)t->type;
     e->width = (uint16_t)t->tex.width;
     e->height = (uint16_t)t->tex.height;
@@ -847,6 +921,7 @@ static int reload_cached(NL_TEX* t, const uint8_t* src, size_t bytes, size_t dra
     e->used = ++cache_clock;
     loaded_hash[at] = h;
     hash_ok[at] = 1;
+    reload_keep(at, src, n);
     return 1;
 }
 

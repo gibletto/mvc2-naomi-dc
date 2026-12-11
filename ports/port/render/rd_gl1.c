@@ -20,6 +20,7 @@
 #include "rd_gl1.h"
 #include "rd_gl1_tex.h"
 #include "rd_sys.h"
+#include "naomi_host.h"
 
 #if defined(_WIN32) && !defined(_WIN64)
 #define GLCALL __stdcall
@@ -205,14 +206,14 @@ static void gl_check(const char* where) {
     GLenum err;
     if (told_gl < 8 && (err = glGetError()) != 0) {
         told_gl++;
-        fprintf(stderr, "rd_gl1: frame %u: GL error 0x%04X %s\n", frame_no, (unsigned)err, where);
+        host_log("rd_gl1: frame %u: GL error 0x%04X %s", frame_no, (unsigned)err, where);
     }
 }
 
 static void no_texture(const RD_TEXTURE* t, const char* why) {
     if (told_tex < 8) {
         told_tex++;
-        fprintf(stderr, "rd_gl1: frame %u: a textured draw without its texture (%dx%d, format %d, texels %s): %s\n",
+        host_log("rd_gl1: frame %u: a textured draw without its texture (%dx%d, format %d, texels %s): %s",
                 frame_no, t->width, t->height, t->format, t->texels != NULL ? "kept" : "none", why);
     }
 }
@@ -238,8 +239,8 @@ static void untextured(int list, const RD_STATE* s, const RD_TRI* t) {
         untex_told++;
         x0 = fminf(v[0].x, fminf(v[1].x, v[2].x)), x1 = fmaxf(v[0].x, fmaxf(v[1].x, v[2].x));
         y0 = fminf(v[0].y, fminf(v[1].y, v[2].y)), y1 = fmaxf(v[0].y, fmaxf(v[1].y, v[2].y));
-        fprintf(stderr, "rd_gl1: frame %u: an untextured model triangle with texture coordinates (list %d, blend %d/%d, "
-                "%.0fx%.0f px, u %.3f %.3f %.3f, v %.3f %.3f %.3f)\n", frame_no, list, s->src, s->dst, x1 - x0, y1 - y0,
+        host_log("rd_gl1: frame %u: an untextured model triangle with texture coordinates (list %d, blend %d/%d, "
+                "%.0fx%.0f px, u %.3f %.3f %.3f, v %.3f %.3f %.3f)", frame_no, list, s->src, s->dst, x1 - x0, y1 - y0,
                 v[0].u, v[1].u, v[2].u, v[0].v, v[1].v, v[2].v);
     }
 }
@@ -3425,7 +3426,7 @@ void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_o
     place_y[0] = 4.0 * win_ky, place_y[1] = 0.25 / win_ky;
     if (sfilt && !sfilt_said) {
         sfilt_said = 1;
-        fprintf(stderr, "rd_gl1: the %dx%d window drawn straight, its flat corners placed and its small art filtered\n", out_w,
+        host_log("rd_gl1: the %dx%d window drawn straight, its flat corners placed and its small art filtered", out_w,
                 out_h);
     }
     projection();
@@ -3738,7 +3739,7 @@ static int fbo_calls(void) {
         glUseProgram = glUseProgram != NULL ? glUseProgram : (void(GLCALL*)(GLuint))gl_proc("glUseProgramObjectARB");
         fbo_had = missing == 0 ? 1 : -1;
         if (missing > 0) {
-            fprintf(stderr, "rd_gl1: no framebuffer objects\n");
+            host_log("rd_gl1: no framebuffer objects");
         }
     }
     return fbo_had > 0;
@@ -3782,7 +3783,7 @@ static int offscreen_make(int width, int height) {
         }
         offscreen_free();
     }
-    fprintf(stderr, "rd_gl1: no framebuffer object of %d by %d\n", width, height);
+    host_log("rd_gl1: no framebuffer object of %d by %d", width, height);
     return 0;
 }
 
@@ -3798,7 +3799,7 @@ static void shrink_make(void) {
     }
     gs.u[0].tex = ~0u;          /* offscreen_make binds its texture past bind's notice */
     if (!offscreen_make(w, h)) {
-        fprintf(stderr, "rd_gl1: no smoothing: the %dx%d window is drawn straight\n", win_w, win_h);
+        host_log("rd_gl1: no smoothing: the %dx%d window is drawn straight", win_w, win_h);
         return;
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -3806,7 +3807,7 @@ static void shrink_make(void) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     out_w = w, out_h = h;
     shrink = 1;
-    fprintf(stderr, "rd_gl1: drawn at %dx%d off screen and shrunk onto the %dx%d window, smoothed\n", w, h, win_w,
+    host_log("rd_gl1: drawn at %dx%d off screen and shrunk onto the %dx%d window, smoothed", w, h, win_w,
             win_h);
 }
 
@@ -3863,7 +3864,7 @@ int rd_gl1_init(RD_GL_PROC proc) {
 #define GL_GET(ret, name, args)                                                                                    \
     gl##name = (ret(GLCALL*) args)proc("gl" #name);                                                                \
     if (gl##name == NULL) {                                                                                         \
-        fprintf(stderr, "rd_gl1: no gl%s\n", #name);                                                               \
+        host_log("rd_gl1: no gl%s", #name);                                                               \
         missing++;                                                                                                  \
     }
     GL_FUNCS(GL_GET)
@@ -3882,7 +3883,7 @@ int rd_gl1_init(RD_GL_PROC proc) {
     if (depth_bits < 16) {
         depth_bits = 16;
     }
-    fprintf(stderr, "rd_gl1: %s, %s, %s; %d units, depth %d bits, alpha %d, textures to %d\n",
+    host_log("rd_gl1: %s, %s, %s; %d units, depth %d bits, alpha %d, textures to %d",
             (const char*)glGetString(GL_VENDOR), (const char*)glGetString(GL_RENDERER),
             (const char*)glGetString(GL_VERSION), units, depth_bits, alpha_bits, max_tex);
     if (units < 2) {
@@ -3898,7 +3899,7 @@ int rd_gl1_init(RD_GL_PROC proc) {
         clut_on = clut_want && e != NULL && strstr(e, "GL_EXT_paletted_texture") != NULL && glColorTableEXT != NULL;
         pinedra = pinedra_version() > 0;
         if (order_want || clut_want) {
-            fprintf(stderr, "rd_gl1: translucent order by the driver %s, palettes by the driver %s\n",
+            host_log("rd_gl1: translucent order by the driver %s, palettes by the driver %s",
                     ord_on ? "on" : order_want ? "not there" : "off", clut_on ? "on" : clut_want ? "not there" : "off");
         }
     }
@@ -3923,17 +3924,17 @@ int rd_gl1_init(RD_GL_PROC proc) {
 
 void rd_gl1_quit(void) {
     int i;
-    fprintf(stderr, "rd_gl1: %u untextured model triangles with texture coordinates, %u of them translucent additive",
-            untex_n[0] + untex_n[1], untex_n[1]);
     if (untex_n[0] + untex_n[1] != 0) {
-        fprintf(stderr, ", the first at frame %u", untex_first);
+        host_log("rd_gl1: %u untextured model triangles with texture coordinates, %u of them translucent additive, "
+                 "the first at frame %u", untex_n[0] + untex_n[1], untex_n[1], untex_first);
+    } else {
+        host_log("rd_gl1: no untextured model triangles with texture coordinates");
     }
-    fputc('\n', stderr);
     if (band_cut) {
-        fprintf(stderr, "rd_gl1: %u triangles cut %s\n", band_n, band_cut == 2 ? "at the driver's guard band" : "near the screen");
+        host_log("rd_gl1: %u triangles cut %s", band_n, band_cut == 2 ? "at the driver's guard band" : "near the screen");
     }
     if (ztile > 0.0f) {
-        fprintf(stderr, "rd_gl1: %u triangles drawn as %u on a grid of %g pixels\n", ztile_n, ztile_parts, ztile);
+        host_log("rd_gl1: %u triangles drawn as %u on a grid of %g pixels", ztile_n, ztile_parts, ztile);
     }
     for (i = 0; i < ngtex; i++) {
         glDeleteTextures(1, &gtex[i].name);
@@ -3967,7 +3968,7 @@ void rd_gl1_quit(void) {
     }
     fbo_had = 0;            /* a new context's calls may be others */
     glUseProgram = NULL;
-    fprintf(stderr, "rd_gl1: %u batches with an offset colour, %u of them drawn without it (fog on its unit)\n",
+    host_log("rd_gl1: %u batches with an offset colour, %u of them drawn without it (fog on its unit)",
             offset_n, offset_lost_n);
     offset_n = offset_lost_n = 0;
 }

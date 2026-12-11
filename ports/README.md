@@ -176,7 +176,7 @@ controllers SDL doesn't know.
 
 | Key                          |                                                                   |
 |------------------------------|-------------------------------------------------------------------|
-| F1, or Back + right shoulder | controls screen (pauses the game)                                 |
+| F1, or Back + right shoulder | the menu: controls, settings and netplay (pauses the game)        |
 | F2                           | the arcade's test menu (arcade only)                              |
 | 9                            | the arcade's service button                                       |
 | F3                           | frame times and frame rate                                        |
@@ -185,8 +185,9 @@ controllers SDL doesn't know.
 | F11, Alt+Enter               | full screen, `desktop` or `exclusive` (set in F1's FULL SCREEN)   |
 | Escape                       | quit                                                              |
 
-On the controls screen, Enter sets a control from the next key or button you press, Delete puts back its default,
-and Escape closes it. It also sets the renderer, the picture and full screen. `mvc2.cfg` keeps the controls, one per
+The F1 menu has three pages; Tab or a shoulder button turns the page. On CONTROLS, Enter sets a control from the next
+key or button you press, Delete puts back its default, and Escape closes it. SETTINGS has the renderer, the picture,
+full screen, the sound, UNLOCK ALL, the test menu and a restart, and NETPLAY hosts or joins a game. `mvc2.cfg` keeps the controls, one per
 line (`p1 b1 = key:A, pad:x`), plus the settings, the scaling and the window size.
 
 F2 opens the arcade's test menu: game data and settings (difficulty, damage, timer, continue, game speed and so on),

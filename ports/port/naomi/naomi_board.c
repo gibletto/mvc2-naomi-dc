@@ -62,10 +62,27 @@ int mister_log_line(const char* fmt, va_list ap);   /* port/mister/mister_log.c:
 #endif
 
 void (*host_crumb)(const char* what);
+FILE* host_log_file;    /* a copy of the log, written as it goes (the PC's mvc2.log) */
+
+/* a line in one write, so that two threads' lines don't mix */
+static void put_line(FILE* f, const char* fmt, va_list ap) {
+    char line[2048];
+    int n = vsnprintf(line, sizeof line - 1, fmt, ap);
+    n = n < 0 ? 0 : n < (int)sizeof line - 1 ? n : (int)sizeof line - 2;
+    line[n] = '\n', line[n + 1] = 0;
+    fputs(line, f);
+    fflush(f);
+}
 
 void host_log(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
+    if (host_log_file != NULL) {
+        va_list copy;
+        va_copy(copy, ap);
+        put_line(host_log_file, fmt, copy);
+        va_end(copy);
+    }
 #ifdef __3DS__
     if (ctr_log_line(fmt, ap)) {
         va_end(ap);
@@ -83,10 +100,8 @@ void host_log(const char* fmt, ...) {
         return;
     }
 #endif
-    vfprintf(stderr, fmt, ap);
+    put_line(stderr, fmt, ap);
     va_end(ap);
-    fputc('\n', stderr);
-    fflush(stderr);
 }
 
 /* a float returned to a caller expecting an int stays on the x87 stack, which then fills */

@@ -282,7 +282,7 @@ int pick_why(void) {
 }
 
 static void front_tell(const char* title, const char* text) {
-    fprintf(stderr, "%s\n%s\n", title, text);
+    host_log("%s: %s", title, text);
     snprintf(told, sizeof told, "%s", text);
 #ifdef __3DS__
     if (getenv("MVC2_FRAMES") == NULL) {   /* a test run shows no boxes */
@@ -316,7 +316,7 @@ static int ask(const char* const path[MODES]) {
              "Which do you want to play? " CONFIG " keeps the choice (mode=); --arcade or --dc picks one for a run.",
              path[ARCADE], path[DC]);
     if (getenv("MVC2_FRAMES") != NULL) {
-        fprintf(stderr, "%s\n", text);
+        host_log("%s", text);
         return -1;
     }
 #if defined(__3DS__)

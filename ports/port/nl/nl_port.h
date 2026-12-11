@@ -55,6 +55,7 @@ extern int nl_tex_sync;
    memory, its old given back as a free's are */
 extern int nl_tex_fresh;
 size_t nl_tex_held(void);           /* the bytes the textures take */
+extern unsigned nl_tex_collisions;  /* sources with one hash, told apart by their bytes */
 
 /* nlObjPutSetFadeColor's, 0 to 1 */
 extern float nl_fade_r, nl_fade_g, nl_fade_b;

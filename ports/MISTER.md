@@ -119,13 +119,15 @@ The game adds these lines at the end of the OSD page:
 
 - **Pause** freezes the game, with PAUSED on screen and the sound off, until you pick **Resume** (same line) or
   press the Pause button. Works in either version, but not in netplay or while a replay plays.
-- **Game settings** has the arcade test menu's settings: difficulty, damage, timer speed, game speed, continue,
-  join-in, event, sound, demo sound and free play. They're saved the same way the test menu saves them. Free play
-  changes straight away. The rest only take effect when the game starts, so they say "(restart)": change one, then
-  pick **Restart the game** (or wait for the next start). They're read-only during netplay. The Dreamcast
-  version has its own Options instead. **Volume** (0 to 100, `volume` in `mvc2.cfg`, changes straight away) and
-  **Crop** (see above) are on this page in both versions, and **Restart the game** starts just the game again, not
-  the MiSTer.
+- **Game settings** has the arcade test menu's settings on two pages. Page 1: difficulty, damage, timer speed and
+  game speed, then free play, continue, join-in and event. Page 2: sound, demo sound and **Volume** (0 to 100,
+  `volume` in `mvc2.cfg`), **Unlock all** (every character and stage at the select, `unlock = all`), **Crop** (see
+  above), **Test menu** (opens the arcade's test menu) and **Default settings**. Go between the pages with the line
+  above the footnote, or left and right on Back. They're saved the same way the test menu saves them. Free play and
+  the volume change straight away. The ones marked `*` take effect when the game starts: change one and it shows
+  "(new)", then pick **Restart to take the changes** (or wait for the next start). Settings you can't change right
+  now (netplay, a replay, the test menu) are greyed out. The Dreamcast version has its own Options instead, so its
+  page has just the volume, unlock all and crop. **Restart the game** starts just the game again, not the MiSTer.
 - **Restart the game** is also the last line of the page, a quick way to start over. In netplay it leaves the
   session first, like the Netplay page's Leave.
 
@@ -153,8 +155,8 @@ vsync = off
 **From Pinedra Collection** (release 20261128 or later), the rate comes from the game's Frame rate setting there:
 59.79 Hz (Arcade 31kHz, the default), 59.01 Hz (Arcade 15kHz) or 59.94 Hz (Dreamcast). Pinedra Collection writes it
 into `games/mvc2/mvc2.cfg` (and `PND_HZ` into `games/mvc2/env.txt`) on every start, over the `rate` line. So the
-cfg's own `rate` only counts for the menu entries under _Other. Pinedra Collection's entry starts the arcade
-version, and the cfg's other settings still apply. Pick Arcade 31kHz if Display is set to 31 kHz, or Arcade 15kHz for a 15 kHz CRT.
+cfg's own `rate` only counts for the menu entries under _Other. Pinedra Collection's entry starts the
+version picked there (older releases always start the arcade one), and the cfg's other settings still apply. Pick Arcade 31kHz if Display is set to 31 kHz, or Arcade 15kHz for a 15 kHz CRT.
 
 **S-Video or composite only:** set `vga_mode=svideo` or `vga_mode=cvbs` in MiSTer.ini (with `vga_scaler=0`), and
 15 kHz in Pinedra Collection's Display settings. Pinedra's core makes the colour signal (release 20261115 or later;
@@ -202,14 +204,23 @@ page and load another one.
 
 ## Reporting a problem
 
-Send these two files with your report:
+Send these files with your report:
 
     /media/fat/games/mvc2/logs/last-run.log
     /media/fat/games/mvc2/logs/wrapper.log
 
-They have what the game and Pinedra's driver said during the last run: missing textures, texture memory, slow
-frames, errors. Every start of the game writes them again, so copy them right after the run that went wrong, before
-you start the game again. Pinedra Collection's own bug report doesn't include them. Send that too if you have it.
+They have what the game and Pinedra's driver said during the last run. Nothing needs turning on:
+
+- **Slowdown:** a minute with any late frames gets a line saying how many and the worst one, and the end of the run
+  adds a summary.
+- **Freezes:** if the game stops for 5 seconds or more, the log says where it was stuck.
+- **Crashes:** the log has the crash's stack.
+- **Picture problems:** Pinedra's driver counts the ways a frame can go wrong (draws it couldn't fit, a full bin
+  heap, calls it ignored, texture memory running short). The log gets a line when any of them changes, and the end
+  of the run lists them all.
+
+If you've started the game again since, the run before is in `previous-run.log` next to them. Pinedra Collection's
+own bug report doesn't include these. Send that too if you have it.
 
 ## Licences
 

@@ -357,7 +357,7 @@ else()
         set(FRONT_SOURCES ${PORT}/mister/main_mister.c ${PORT}/mister/mister_pinedra.c ${PORT}/mister/mister_audio.c
             ${PORT}/mister/mister_save.c ${PORT}/mister/mister_prof.c ${PORT}/mister/mister_input.c ${PORT}/sdl/start.c
             ${PORT}/render/rd_gl1.c ${PORT}/render/rd_gl1_tex.c ${PORT}/mister/mister_reader.c ${PORT}/mister/mister_log.c
-            ${PORT}/sdl/test_mode.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/hunt.c)
+            ${PORT}/sdl/test_mode.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/hunt.c ${PORT}/sdl/diag.c)
         if(MVC2_DC_HOLD)
             list(APPEND FRONT_SOURCES ${PORT}/sdl/disc_hold.c)
             add_compile_definitions(MVC2_DC_HOLD)
@@ -389,7 +389,7 @@ else()
         endif()
     else()
     set(FRONT_SOURCES ${PORT}/sdl/main_sdl.c ${PORT}/sdl/hunt.c ${PORT}/sdl/start.c ${PORT}/sdl/input_sdl.c ${PORT}/sdl/menu_sdl.c
-        ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/test_mode.c ${PORT}/sdl/menu_font.c)
+        ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/test_mode.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/diag.c)
     if(MVC2_DC_HOLD)
         list(APPEND FRONT_SOURCES ${PORT}/sdl/disc_hold.c)
         add_compile_definitions(MVC2_DC_HOLD)
@@ -874,6 +874,8 @@ function(mvc2_executable TARGET)
         if(MVC2_MISTER)
             target_include_directories(${TARGET} PRIVATE ${PORT}/mister ${PORT}/sdl)
             target_link_libraries(${TARGET} PRIVATE pthread dl)
+        elseif(NOT WIN32)
+            target_link_libraries(${TARGET} PRIVATE ${CMAKE_DL_LIBS})    # diag.c's dladdr
         endif()
         if(MVC2_SDL3)
             target_compile_definitions(${TARGET} PRIVATE MVC2_SDL3 RD_SDL3)

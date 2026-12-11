@@ -47,11 +47,11 @@ enum { MVC2_NET_OFF, MVC2_NET_CONNECTING, MVC2_NET_PLAYING, MVC2_NET_OVER };
 
 // the pause: running, paused, or not now (netplay, a replay, the test menu)
 enum { MVC2_PAUSE_RUNNING, MVC2_PAUSE_PAUSED, MVC2_PAUSE_NET, MVC2_PAUSE_SCRIPT, MVC2_PAUSE_TEST };
-// the arcade's settings, as its test menu keeps them (JOIN 1: off); volume= (0 to 100); crop= (-1: none); then
-// two acts, the defaults and a restart
+// the arcade's settings, as its test menu keeps them (JOIN 1: off); unlock= (1: all); volume= (0 to 100); crop= (-1:
+// none); then three acts, the defaults, a restart and the test menu opened
 enum { MVC2_SET_DIFFICULTY, MVC2_SET_DAMAGE, MVC2_SET_TIMER, MVC2_SET_SPEED, MVC2_SET_CONTINUE, MVC2_SET_JOIN,
-	MVC2_SET_EVENT, MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_FREEPLAY, MVC2_SETS, MVC2_SET_VOLUME = 12, MVC2_SET_CROP = 13,
-	MVC2_SET_DEFAULTS = 14, MVC2_SET_RESTART = 15 };
+	MVC2_SET_EVENT, MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_FREEPLAY, MVC2_SETS, MVC2_SET_UNLOCK = 10, MVC2_SET_VOLUME = 12,
+	MVC2_SET_CROP = 13, MVC2_SET_DEFAULTS = 14, MVC2_SET_RESTART = 15, MVC2_SET_TEST = 16 };
 #define MVC2_SETS_SHOWN   1          // set_value holds the arcade's settings
 #define MVC2_SETS_NET     2          // not now: netplay (both sides play the host's)
 #define MVC2_SETS_SCRIPT  4          // not now: a replay or a test runs
@@ -59,5 +59,7 @@ enum { MVC2_SET_DIFFICULTY, MVC2_SET_DAMAGE, MVC2_SET_TIMER, MVC2_SET_SPEED, MVC
 #define MVC2_SETS_WAITING 16         // saved, taken at the game's next start (crop too)
 #define MVC2_SETS_DC      32         // the Dreamcast version: its settings are its own
 #define MVC2_SETS_VOLUME  64         // set_value has the volume
+#define MVC2_SETS_UNLOCK  128        // set_value has unlock and the game takes it (an older game doesn't)
+#define MVC2_SETS_TESTMENU 256       // the game opens its test menu when asked
 
 #endif
