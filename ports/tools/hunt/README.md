@@ -3,7 +3,7 @@
 Plays the same input script in the port and in Flycast (running the arcade ROM), dumps the game's work every game
 frame on both, and reports the first frame where each field differs.
 
-- `port/sdl/hunt.c` runs a script in the port (`MVC2_HUNT`), and `hunt.lua` runs it in Flycast 2.7. Flycast only
+- `port/sdl/hunt.c` runs a script in the port (`MVC2_HUNT`), and `hunt.lua` runs it in Flycast. Flycast only
   finds the Lua file by a relative name from its own folder, set with `LuaFileName = hunt.lua` in `emu.cfg`.
   `hunt.py` copies the file there.
 - `menu.py` gets both sides into the fight with the same teams. When the entrances start, it sets both random number

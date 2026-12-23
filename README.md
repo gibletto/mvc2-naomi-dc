@@ -36,7 +36,7 @@ below say where to get them.
 
 Ports, which play the game on other machines:
 
-- PC (Windows): [ports/README.md](ports/README.md)
+- PC (Windows and Linux): [ports/README.md](ports/README.md)
 - Nintendo 3DS: [ports/3DS.md](ports/3DS.md). Both versions run at full speed (60 fps) on every 3DS and 2DS,
   including the original models.
 - PSP: [ports/PSP.md](ports/PSP.md), the Dreamcast version.
@@ -44,7 +44,10 @@ Ports, which play the game on other machines:
   first ([Pinedra GPU on Patreon](https://www.patreon.com/pinedragpu/posts/pinedra-gpu-for-175129847)).
 
 The ports need GCC, CMake, Python 3 and SDL3 (or devkitPro for the 3DS, pspdev for the PSP, Docker for the MiSTer).
-The releases have ready-to-play builds.
+The [releases](https://github.com/gibletto/mvc2-naomi-dc/releases) have ready-to-play builds.
+
+You can play other people online too, from a lobby inside the game (Windows, Linux and MiSTer).
+[ports/NETPLAY.md](ports/NETPLAY.md) shows how, with pictures.
 
 ## Building
 
@@ -168,7 +171,7 @@ Things worth knowing:
     symbols.txt    every named address in the arcade program (symbols_dc.txt: the Dreamcast's)
     pointers.tsv   the words in the arcade program that hold addresses, and those addresses
                    (pointers_dc.tsv: the Dreamcast's). A port needs these to load the program's data
-    ports/         the PC, 3DS, PSP and MiSTer ports
+    ports/         the PC, Linux, 3DS, PSP and MiSTer ports
 
 A character's code is `src/s_plXX.c`, where XX is the character's number in hex (`s_pl00.c` is Ryu). Its fireballs
 and other effects are in `shlXX_YY.c` and `plsXX_YY.c`, and its data is in `data/`.
@@ -194,9 +197,8 @@ Capcom used were sitting in the ROM's unused space:
 `-extra=a=400` isn't in the manual. It makes the assembler stage put a `nop` after each `mov Rm,R0`. The game code has
 3,325 of them.
 
-With these options, all the C here compiles to the exact bytes: the arcade's 18,306 routines in 700 files (plus the
-test menu's three files), and the Dreamcast's 18,991 routines in 773 files, 73 of them home-only. Nothing gets patched
-afterwards. The few assembler files (`.src`) were assembler to begin with: the start-up, the cache routines, a table,
+With these options, all the C here compiles to the exact bytes: the arcade's 18,306 routines, the test menu, and the
+Dreamcast's 18,991 routines. Nothing gets patched afterwards. The few assembler files (`.src`) were assembler to begin with: the start-up, the cache routines, a table,
 and some of Sega's library modules.
 
 Not every file saw the same headers. The machine code shows how each file thought a routine was declared, and for a few

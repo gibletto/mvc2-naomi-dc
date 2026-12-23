@@ -1,8 +1,140 @@
 # Netplay
 
-How netplay works, for anyone reading or changing it. How to play is in `port/dist/PLAYING.md`.
+Play someone else over the internet or on your own network. The easiest way is the online lobby, inside the game: you
+see who's there, pick someone and play. It's free, and it's on Windows, Linux and the MiSTer.
 
-## An example
+A New 3DS or New 2DS XL plays with a code or on your own network instead ([3DS.md](3DS.md)). So can everyone else, with
+no sign-in: see [Without the lobby](#without-the-lobby).
+
+You both need the same version of the game, and the data for whichever one the host plays (arcade or Dreamcast).
+
+- [Signing in](#signing-in)
+- [The public lobby](#the-public-lobby)
+- [Private lobbies](#private-lobbies)
+- [Relay or direct?](#relay-or-direct)
+- [During a match](#during-a-match)
+- [Match results and your privacy](#match-results-and-your-privacy)
+- [Without the lobby](#without-the-lobby)
+- [How it works](#how-it-works), for anyone reading or changing the code
+
+## Signing in
+
+Press F1, go to **NETPLAY** and pick **Play online**. On the MiSTer, press F12 and look on the Netplay page.
+
+<img src="docs/netplay/sign-in.png" width="560" alt="The sign-in screen, with a QR code and a code to type">
+
+Scan the QR code with your phone, or open [decomp-lobby.com/link](https://decomp-lobby.com/link) and type the code. Sign
+in with Google, or with a code we email you, then pick a player name. You only do this once on each device. The same
+account works for Capcom vs. SNK 2.
+
+Your sign-in is kept in `lobby.key` next to the game. Don't share that file.
+
+## The public lobby
+
+This is where you meet other players.
+
+<img src="docs/netplay/lobby.png" width="560" alt="The lobby, with players hosting, idle, busy and playing, and a ping beside each">
+
+- **Hosting:** they're waiting for someone. Pick them and choose **Join**.
+- **Idle:** they're here but not hosting. You can still **challenge** them.
+- **Busy:** they don't want challenges right now.
+- **Playing:** they're in a match.
+
+Nobody about? Pick **Host a game** and go back to playing. You're told when someone wants to join, even with the F1 menu
+open, or the test menu on the MiSTer.
+
+The ping is a guess from where you both are. Green is good (up to 60 ms), yellow is playable (up to 120), and red will
+feel laggy.
+
+If a player is greyed out with a version number, your games don't match. Pick them to see which of you needs to update.
+
+When someone wants to play, you decide:
+
+<img src="docs/netplay/challenge.png" width="560" alt="SuperCable from Europe wants to play: play, not now, ignore this session, ignore forever">
+
+If you pick **Not now**, they have to wait a bit before asking again. You can also ignore someone for this session or
+forever, and undo it later from the list. Don't want challenges at all? Turn **Challenges** off.
+
+The host's **Mode** is the one you both play: rollback or delay.
+
+After a match, you're both back in the lobby.
+
+## Private lobbies
+
+A private lobby is just for you and your friends. Nobody else can see it.
+
+<img src="docs/netplay/private-lobby.png" width="560" alt="A private lobby with one friend hosting and another idle, and its code and combo on the line above them">
+
+1. In the lobby, pick **Private lobby**, then **Make one**.
+2. Give your friends the code. On a PC, Ctrl+C copies it.
+3. They pick **Private lobby** too, then **Enter a code**.
+4. One of you picks **Host a game** and the other joins, as in the public lobby. The code stays on the line above the
+   players, for anyone still to come.
+
+**No keyboard? Every code is also a combo.** Pick **Enter a combo** and do the eight moves with your stick and buttons.
+
+<img src="docs/netplay/enter-combo.png" width="560" alt="Entering a friend's combo, with four of the eight moves done">
+
+Up to 32 of you can be in there, and you stay in it between matches. It closes ten minutes after everyone has left, or
+after two hours with no matches and nobody new.
+
+## Relay or direct?
+
+**Connection** in the lobby is how your matches connect.
+
+- **Relay** is the normal setting. Your match goes through our server, so the other player never sees your IP address.
+  It also works when a router would block you from connecting.
+- **Direct** goes straight from you to them. You can each see the other's IP address, so only use it with people you
+  trust.
+
+**The relay adds some ping,** because everything makes a stop on the way. If you live far apart, you may hardly notice.
+If you live close together, you will notice it more: a PC and a MiSTer in the same house had about 50 ms through the
+relay. Rollback hides most of that.
+
+Direct is only used when you've **both** picked it. If one of you is on Relay, you both get the relay. If the relay is
+ever down, you're both asked before connecting directly.
+
+## During a match
+
+<img src="docs/netplay/match.png" width="560" alt="A match, with both players' names and pings in the top corners">
+
+In the top corners you see both names, your ping, **R** (how many frames rollback just had to guess) and **D** (your
+input delay, in frames). There's no R in delay mode, as nothing is guessed. F3 shows more, less or nothing. On the
+MiSTer, it's **On screen** on the Netplay page.
+
+When the match starts, both press Start. If only one of you gets in, the other can press Start again to join as a
+challenger.
+
+If the other player seems to teleport, raise your own **Input delay** to Auto (prefer delay). It only changes your side.
+
+To leave a match, press Escape. On the MiSTer, hold Start and Coin.
+
+## Match results and your privacy
+
+Finished games from the public lobby are listed on [decomp-lobby.com](https://decomp-lobby.com/games?game=mvc2), with
+[stats](https://decomp-lobby.com/stats?game=mvc2) for the characters. You choose whether your name is on them. If you'd
+rather not, you're "Anonymous", though the player you fought still sees your name. Games from a private lobby aren't
+listed: only the two who played can see them.
+
+We don't keep your email address, only a scrambled version of it. There's no chat, no ads and no tracking, and you can
+delete your account whenever you like. The rest is in the [privacy page](https://decomp-lobby.com/privacy).
+
+## Without the lobby
+
+These need no sign-in. The other player can see your IP address, so play people you trust.
+
+- **On your own network:** one of you picks **Host**, the other **Join on this network**.
+- **Over the internet:** one of you picks **Host** and sends the code it shows. The other picks **Join with code or IP**
+  and enters it. If a router gets in the way, the joining side shows a code too, and the host types that one in.
+
+[PLAYING.md](port/dist/PLAYING.md#netplay) has the rest: the command line, `mvc2.cfg`, a relay of your own, settings for
+a LAN tournament, and what each delay setting does.
+
+## How it works
+
+The rest of this page is for anyone reading or changing the code.
+
+### An example
 
 One player hosts, the other joins with the host's code:
 
@@ -23,7 +155,7 @@ mvc2 --join 600010-302N4H-MASW94
 On a LAN, `--join lan` finds the host by broadcast, with no code. A host can also go through a relay (`net_relay`),
 so neither player sees the other's address.
 
-## Where it lives
+### Where it lives
 
 - `port/net/net_play.c`: the session, built on [GekkoNet](https://github.com/HeatXD/GekkoNet) (in
   `port/ext/gekkonet`; `VERSION.txt` lists our changes). The handshake, both modes, the LAN search, codes and checks.
@@ -43,7 +175,7 @@ so neither player sees the other's address.
   whether it can roll back, and its display's rate if that's fixed. The 3DS can play several sessions in one run:
   `net_close` ends one, and the game restarts after it.
 
-## Rollback and delay-based
+### Rollback and delay-based
 
 | | Rollback | Delay-based |
 |---|---|---|
@@ -89,7 +221,7 @@ there are no fused multiply-adds, and the checksum treats pointers the same on e
 each frame at the agreed rate, not a side's own measured one. The arcade's load queue behaves like the PC's on every
 machine, and the Dreamcast's disc reads finish in the frame they're asked for.
 
-## Safety
+### Safety
 
 - Nothing from the network is loaded as state or handed to the game's code. A peer only sends checked handshake
   fields, inputs (masked to a player's buttons) and checksums. Saves are never sent.
@@ -104,7 +236,7 @@ machine, and the Dreamcast's disc reads finish in the frame they're asked for.
   switch makes: the log has them all, and the end shows them from 10 on (a network makes a few a match).
 - A session that doesn't start within a minute, or goes quiet for 10 seconds, ends.
 
-## Finding each other
+### Finding each other
 
 - **LAN:** the joining side broadcasts on the host's port (7000), and a host waiting for a player answers.
 - **Code:** 18 characters holding the host's internet address, port and key. Most routers only let the joining side
@@ -116,7 +248,7 @@ machine, and the Dreamcast's disc reads finish in the frame they're asked for.
   answered share one small rate limit and are the first to be dropped, so a flood can't swamp the host or push out
   the player it's talking to. It logs no addresses.
 
-## Testing
+### Testing
 
 Two copies on one machine:
 

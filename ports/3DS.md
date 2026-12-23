@@ -98,6 +98,8 @@ PLAYING.md). Touch one or pick it with A; a new one restarts the game. B goes ba
 Two players over a LAN or the internet, against another 3DS, a PC, Linux or a MiSTer. Both need the same release and
 the same game data, and play the host's version (arcade or Dreamcast).
 
+The online lobby isn't on the 3DS: play with a code, or on your own network.
+
 It needs a New 3DS or New 2DS XL. An Old 3DS or 2DS falls too far behind, so there the page says so instead of
 starting.
 

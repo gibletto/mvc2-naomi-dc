@@ -15,6 +15,7 @@ your own USA disc.
 - **3DS:** see [3DS.md](3DS.md).
 - **PSP** (Dreamcast version only): see [PSP.md](PSP.md).
 - **MiSTer** (with the Pinedra GPU core): see [MISTER.md](MISTER.md).
+- **Online:** [NETPLAY.md](NETPLAY.md) shows the lobby and the other ways to play someone, with pictures.
 - **Scoreboards and lights:** [OSC.md](OSC.md) sends the fight's state over the network (PC, Linux and MiSTer).
 
 For the Dreamcast version, put any one of these in `disc` (PC, 3DS and PSP alike):
@@ -35,7 +36,7 @@ Sound: the game's own sound driver runs on an emulated ARM7 and DSP, and the por
 `MVC2_SOUND=0` turns sound off and `MVC2_WAV=file` records it. The 3DS skips the DSP; `MVC2_REVERB=1` adds a cheap
 reverb instead.
 
-Library routines the port doesn't have yet are stubs that say so in the log (`port/tools/gen_host.py`).
+Library routines the port doesn't have are stubs that say so in the log (`port/tools/gen_host.py`).
 
 ## How it fits together
 
@@ -44,7 +45,7 @@ Library routines the port doesn't have yet are stubs that say so in the log (`po
   program becomes one object (`arc.o`, `dc.o`) with a single global name (`arc_program`, `dc_program`), so both link
   into one executable.
 - `port/tools/gen_host.py` finds what a program uses that nothing defines: data loaded from your ROM or disc at
-  start-up, fixed buffers, and stubs for library routines the port doesn't have yet.
+  start-up, fixed buffers, and stubs for library routines the port doesn't have.
 - `port/naomi/` is the board: main RAM at its arcade address (0x0C000000), the cartridge ROM, interrupts, and the
   port's versions of Sega's library routines.
 - `port/dc/` is the Dreamcast's extra parts: loading `1ST_READ.BIN`, the disc (gdFs) over a folder, Shinobi, the
@@ -82,7 +83,8 @@ vsync only lines each frame up with a refresh. `rate` in `mvc2.cfg` changes the 
 `dc_rate` is the Dreamcast version's own, so each can keep its speed. Without it, both play at `rate`.
 
 If vsync would slow the game down (the display is slower than the rate), it gets turned off and the log says so.
-`vsync = on` or `off` decides it yourself (F1's RATE and VSYNC set both too). For tests, `MVC2_FPS=n` sets any rate and `MVC2_FPS=0` runs flat out.
+`vsync = on` or `off` decides it yourself (F1's RATE and VSYNC set both too). For tests, `MVC2_FPS=n` sets any
+rate and `MVC2_FPS=0` runs flat out.
 
 ### Drawing
 
@@ -191,7 +193,8 @@ The F1 menu has four tabs; Tab or a shoulder button changes the tab, and Shift+T
 CONTROLS, Enter sets that control and then each one below it from the keys or buttons you press in turn (F2 or holding
 Back skips one, Escape or holding Start finishes), Delete puts its default back, and Escape closes the menu. SETTINGS
 has the sound, UNLOCK ALL, REGION, the test menu, a restart and the update reminder. DISPLAY has the renderer, the
-picture, full screen, and the game's speed, vsync and VRR, all taking effect at once. NETPLAY hosts or joins a game.
+picture, full screen, and the game's speed, vsync and VRR, all taking effect at once. NETPLAY has the online lobby, and
+hosting or joining with a code.
 `mvc2.cfg` keeps the controls, one per line (`p1 b1 = key:A, pad:x`), plus the settings, the scaling and the window
 size.
 
@@ -214,7 +217,7 @@ Flycast's), and the arcade's settings and bookkeeping are `eeprom.bin` and `back
 
 On x86 it's the same 32-bit (`i686`) build as on Windows, for a Steam Machine or any x86-64 system with 32-bit
 libraries. Releases are built with `sh tools/linux/build.sh VERSION OUTDIR`, inside `tools/linux/Dockerfile`'s image
-(Debian bullseye, so it needs glibc 2.31 or newer, with SDL 3.4.2). That makes `mvc2-linux-VERSION.tar.gz`: the
+(Debian bullseye, so it needs glibc 2.31 or newer). That makes `mvc2-linux-VERSION.tar.gz`: the
 Windows zip's files, with `MvC2-i686.AppImage` in place of the executables. Run from the AppImage, the game
 keeps its data, `mvc2.cfg` and saves in the AppImage's folder.
 
@@ -256,7 +259,8 @@ start unpacks the ROM set into one file, `roms/mvsc2/mvsc2.bin` (136 MB).
 
 The GPU draws at 320 by 240, 1:1 in the middle of the top screen.
 
-- `scale = stretch` (or `MVC2_STRETCH=1`) stretches it across.
+- `scale = stretch` (or `MVC2_STRETCH=1`) stretches it across, and `pillars = off` leaves the sides black. The bottom
+  screen's scale button goes round all three.
 - `render = exact` draws at 640 by 480 and halves it (slower).
 - `wide = on` (or `MVC2_WIDE=1`, the default on a New 3DS) uses all 800 columns of the top screen: 640 by 240
   between the pillars, or 640 by 480 halved down the screen with `render = exact`.
@@ -266,7 +270,7 @@ like on the PC).
 
 ## PSP (pspdev)
 
-Only the Dreamcast version for now: the arcade one needs 32 MB of game RAM, more than the PSP can spare. It needs a
+Only the Dreamcast version: the arcade one needs 32 MB of game RAM, more than the PSP can spare. It needs a
 PSP-2000, PSP-3000 or PSP Go (64 MB) with custom firmware. [PSP.md](PSP.md) has the rest.
 
 ## Which game it runs

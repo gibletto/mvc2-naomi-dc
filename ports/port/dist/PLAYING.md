@@ -14,7 +14,8 @@
   - an `.iso` of track 3, or track 3's `.bin` on its own;
   - or the files already extracted (`1ST_READ.BIN` and the rest).
 
-  The first start unpacks an image's files into `disc` (210 MB), with a progress bar. You can delete the image after.
+  A CHD's files are unpacked into `disc` on the first start (210 MB), with a progress bar, and you can delete the CHD
+  after. The others are read as they are, so keep them.
 
 You can use other folders by setting `arcade = ...` and `dc = ...` in `mvc2.cfg`, or on the command line
 (`mvc2 --dc D:\games\mvc2-disc`). If it finds both versions, it asks which to play, once. If something's missing, it
@@ -230,6 +231,9 @@ audio_exclusive = on
 
 ## Netplay
 
+[This guide](https://github.com/gibletto/mvc2-naomi-dc/blob/main/ports/NETPLAY.md) shows how to
+play online, with pictures. The details are below.
+
 Two players over a LAN or the internet ([GekkoNet](https://github.com/HeatXD/GekkoNet)), each using their own
 player 1 controls. Both need the same release and the data for the version the host plays. Both start from the
 game's defaults, with no saves read or written, and use the host's unlock and free play settings. F1, F2, F9 and
@@ -246,7 +250,8 @@ match they can, so only play those with people you trust, or use a relay of your
   and sign in. You see everyone who's there and whether they're hosting, idle, busy or playing. Join someone who's
   hosting, challenge someone who's idle, or host a game and keep playing while you wait. When someone wants to play, you
   choose **Play** or **Not now**. The ping by each player is a guess from where you both are; the real one shows in the
-  match. After a match you're both back in the lobby.
+  match. After a match you're both back in the lobby. If a player's version isn't yours, pick them to see which of
+  you needs to update.
   - Turn **Challenges** off to show as busy. If you turn someone down, they have to wait before asking again. You can also
     ignore them, for this session or forever, when they ask or by picking them in the list.
   - **Connection** is how your matches connect. **Relay** hides your IP address. **Direct** can have a lower ping, but you
@@ -358,6 +363,7 @@ UPDATE NOW offers the releases page instead.
 
 - F1's REMIND ME (or `update_remind = off` in `mvc2.cfg`) turns off the question at the start. F1 still shows a new
   release.
+- Release candidates (versions ending in `-rc1` and so on) aren't offered. They're on the releases page.
 - `update_check = off` stops the daily check altogether. The check asks GitHub over HTTPS, so GitHub sees your IP
   address, as with any web page. Its answer is kept in `update_check.txt` beside the executable. On Linux it uses the
   system's libcurl (`libcurl.so.4`); without it there's no check.

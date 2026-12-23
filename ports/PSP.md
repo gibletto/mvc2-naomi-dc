@@ -1,7 +1,7 @@
 # Marvel vs. Capcom 2 on the PSP
 
 The Dreamcast version, drawn by the PSP's GE. The arcade version needs 32 MB of game RAM, more than the PSP can
-spare, so it's Dreamcast only for now.
+spare, so it's Dreamcast only.
 
 It runs on a PSP-2000, PSP-3000 or PSP Go (all 64 MB) with custom firmware (tested with ARK-4). The PSP-1000 only
 has 32 MB, which is too little: the game says so and stops. In PPSSPP, set Settings, System, PSP model to
