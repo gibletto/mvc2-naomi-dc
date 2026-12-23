@@ -9,6 +9,7 @@
 int ctr_render_init(int full, int stretch, int wide);
 void ctr_render_set_stretch(int stretch);     /* between frames: the game across the screen or between the pillars,
                                                  from the next frame built */
+void ctr_render_set_pillars(int on);         /* between frames: the pillars beside the game, or black */
 void ctr_render_set_wide(int wide);           /* the same for wide */
 int ctr_render_wide(void);                    /* 1 wide, 0 not, -1 not on this model */
 int ctr_render_top_w(void);                   /* the top screen's columns: 400, or 800 wide */

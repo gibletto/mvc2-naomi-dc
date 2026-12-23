@@ -85,6 +85,9 @@ PLAYING.md). Touch one or pick it with A; a new one restarts the game. B goes ba
   It's on by default on a New 3DS or New 2DS XL; `wide = off` goes back to 400. The original 2DS has no wide mode.
   The bottom screen's HI RES / LO RES button switches it.
 - `pillars = off` leaves the sides black.
+
+The bottom screen's scale button goes round NATIVE (1:1 between the pillars), B. BARS (1:1 with the sides black,
+`pillars = off`) and STRETCH, and saves the choice in `mvc2.cfg`.
 - `render = exact` draws at 640 by 480 and halves it: sharper, but slower.
 - `volume = 0` to `100`: the game's volume, under the console's own slider (100, the default, is the arcade's
   own level).

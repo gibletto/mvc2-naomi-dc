@@ -121,6 +121,7 @@ static int stretch_now, stretch_want = -1;  /* ctr_render_set_stretch's, taken a
 static int stretch_at[16], stretch_at_n, stretch_at_i;  /* MVC2_STRETCH_AT=frame,...: test runs, switched at each */
 static u32* pillars;                /* the bars' pictures as the target has them, not when stretched (ctr_art.c) */
 static u32* pillars_made;           /* kept while stretched */
+static int pillars_hidden, pillars_want = -1;  /* black bars instead (ctr_render_set_pillars), taken as a frame begins */
 /* MVC2_PILLARS_ONCE=1: the pillars copied into the target once, and again after the HOME menu; a frame clears only
    the game's rows of the colour (its draws are scissored to them) */
 static int pillars_once;
@@ -6621,7 +6622,7 @@ static void layout(int stretch) {
 static void pillars_setup(void) {
     const char* e = getenv("MVC2_PILLARS_LINE");
     pillars = NULL;
-    if (game_y0 > 0) {
+    if (game_y0 > 0 && !pillars_hidden) {
         if (pillars_made == NULL) {
             pillars_made = ctr_art_pillars(target_w, game_y0);
         }
@@ -6671,6 +6672,10 @@ void ctr_render_set_stretch(int stretch) {
     stretch_want = stretch != 0;
 }
 
+void ctr_render_set_pillars(int on) {
+    pillars_want = on == 0;
+}
+
 /* as a frame begins, when nothing is building the lists */
 static void stretch_take(void) {
     wide_take();
@@ -6685,6 +6690,12 @@ static void stretch_take(void) {
         host_log("drawing: frame %u on, %s", ctr_presented + 1, stretch_now ? "stretched" : "between the pillars");
     }
     stretch_want = -1;
+    if (pillars_want >= 0 && pillars_want != pillars_hidden) {
+        pillars_hidden = pillars_want;
+        pillars_setup();
+        host_log("drawing: frame %u on, %s", ctr_presented + 1, pillars_hidden ? "black bars" : "the pillars");
+    }
+    pillars_want = -1;
 }
 
 /* a test run's frames, NAME=frame,...: how many */

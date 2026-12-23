@@ -861,7 +861,7 @@ function(mvc2_executable TARGET)
             COMMENT "Assembling the 3DS renderer's shader")
         target_sources(${TARGET} PRIVATE ${SHADERS}/ctr_render_shbin.h)
         # the pictures (port/ctr/gfx), as LZ11-packed RGBA8 textures; the opaque background RGB565, as the bottom screen
-        foreach(art version left right options_bg native stretch switch controls unlock dip hires lores netplay leave region)
+        foreach(art version left right options_bg native stretch bars switch controls unlock dip hires lores netplay leave region)
             set(format rgba8)
             if(art STREQUAL options_bg)
                 set(format rgb565)

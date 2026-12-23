@@ -17,6 +17,7 @@
 #include "options_bg_lz.h"
 #include "native_lz.h"
 #include "stretch_lz.h"
+#include "bars_lz.h"
 #include "switch_lz.h"
 #include "controls_lz.h"
 #include "unlock_lz.h"
@@ -38,7 +39,7 @@ enum { B_SCALE, B_VERSION, B_CONTROLS, B_UNLOCK, B_DIP, B_WIDE, B_NET, B_REGION,
 
 static int shown;           /* the screen is ours: drawn once, and again only when it changes */
 static int pressed = -1;    /* the button under a touch held */
-static int stretch;
+static int scale;           /* 0 native between the pillars, 1 native with black bars, 2 stretched */
 static int wide;            /* -1: not on this model */
 static int apt_hooked;
 static aptHookCookie apt_cookie;
@@ -200,8 +201,9 @@ static void draw_button(u16* fb, int b, int dim) {
     } art[] = { { native_lz, &native_lz_size }, { stretch_lz, &stretch_lz_size }, { switch_lz, &switch_lz_size },
                 { controls_lz, &controls_lz_size }, { unlock_lz, &unlock_lz_size },
                 { dip_lz, &dip_lz_size }, { lores_lz, &lores_lz_size }, { hires_lz, &hires_lz_size },
-                { netplay_lz, &netplay_lz_size }, { leave_lz, &leave_lz_size }, { region_lz, &region_lz_size } };
-    int i = b == B_SCALE ? stretch : b == B_WIDE ? 6 + wide : b == B_NET ? 8 + netplay() : b == B_REGION ? 10 : b + 1, x, y;
+                { netplay_lz, &netplay_lz_size }, { leave_lz, &leave_lz_size }, { region_lz, &region_lz_size },
+                { bars_lz, &bars_lz_size } };
+    int i = b == B_SCALE ? (scale == 1 ? 11 : scale / 2) : b == B_WIDE ? 6 + wide : b == B_NET ? 8 + netplay() : b == B_REGION ? 10 : b + 1, x, y;
     int py, px0 = place(b, &py);
     u32* px = ctr_art_unpack(art[i].lz, *art[i].size, 128 * 32 * 4);
     if (px == NULL) {
@@ -524,9 +526,13 @@ void ctr_options_show(void) {
     if (!apt_hooked) {
         aptHook(&apt_cookie, apt_event, NULL);
         apt_hooked = 1;
-        stretch = config_get("scale") != NULL && strcmp(config_get("scale"), "stretch") == 0;
-        if (getenv("MVC2_STRETCH") != NULL) {
-            stretch = strcmp(getenv("MVC2_STRETCH"), "0") != 0;
+        {
+            const char* p = getenv("MVC2_PILLARS") != NULL ? getenv("MVC2_PILLARS") : config_get("pillars");
+            int stretch = config_get("scale") != NULL && strcmp(config_get("scale"), "stretch") == 0;
+            if (getenv("MVC2_STRETCH") != NULL) {
+                stretch = strcmp(getenv("MVC2_STRETCH"), "0") != 0;
+            }
+            scale = stretch ? 2 : p != NULL && (strcmp(p, "0") == 0 || strcmp(p, "off") == 0) ? 1 : 0;
         }
         wide = ctr_render_wide();
     }
@@ -562,9 +568,14 @@ int ctr_options_input(void) {
     if (touched >= 0) {
         switch (touched) {
         case B_SCALE:
-            stretch = !stretch;
-            config_set("scale", stretch ? "stretch" : "aspect");
-            ctr_render_set_stretch(stretch);
+            /* native between the pillars, native with black bars, stretched, and round again */
+            scale = (scale + 1) % 3;
+            config_set("scale", scale == 2 ? "stretch" : "aspect");
+            if (scale != 2) {
+                config_set("pillars", scale == 1 ? "off" : "on");
+                ctr_render_set_pillars(scale == 0);
+            }
+            ctr_render_set_stretch(scale == 2);
             break;
         case B_WIDE:
             wide = !wide;
