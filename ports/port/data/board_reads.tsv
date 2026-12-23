@@ -113,3 +113,5 @@ pls2c_00	-	static void pls2c_00_init( PLAYER_WORK *ew )	void pls2c_00_init( PLAY
 pls2c_00	-	static void pls2c_00_move( PLAYER_WORK *ew )	void pls2c_00_move( PLAYER_WORK *ew )	2
 pls2b_06	-	static void pls2b_06_appear_move( PLAYER_WORK *ew, PLAYER_WORK *pl_w );	static void pls2b_06_appear_move( PLAYER_WORK *ew, PLAYER_WORK *pl_w ); extern void pls2c_00_init( PLAYER_WORK *ew ); extern void pls2c_00_move( PLAYER_WORK *ew );	1
 pls2b_06	pls2b_06_appear	pls2b_06_appear_init, pls2b_06_appear_move,	pls2b_06_appear_init, pls2b_06_appear_move, ( void ( * )( PLAYER_WORK *, PLAYER_WORK * ) )pls2c_00_init, ( void ( * )( PLAYER_WORK *, PLAYER_WORK * ) )pls2c_00_move,	1
+set07_00	-	} SET07_00_KEY;	} SET07_00_KEY; static const union { Uint32 u[7] ; SET07_00_KEY k ; } set07_00_key_before = { { SH4(set06_04_piece_move), SH4(set06_04_piece_wobble), SH4(set06_04_piece_wait), SH4(set06_04_piece_hide), SH4(set06_04_piece_free), SH4(set06_04_check), SH4(set06_04_idle) } } ;	1
+set07_00	-	set07_00_key_tbl[( n ) - 1].f * w0	( ( n ) > 0 ? set07_00_key_tbl + ( n ) - 1 : &set07_00_key_before.k )->f * w0	1

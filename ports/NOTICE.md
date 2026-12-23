@@ -31,7 +31,7 @@ in a CHD, with the decoders it carries: the LZMA SDK's (public domain), miniz (U
 `port/ext/gekkonet` is [GekkoNet](https://github.com/HeatXD/GekkoNet) (BSD-2-Clause, Jamie Meyer), for
 netplay, with the library it carries, [zpp_bits](https://github.com/eyalz800/zpp_bits) (MIT). Their licenses are
 in their files there; the Windows release carries both in `licenses`. `port/ext/monocypher` is
-[Monocypher](https://monocypher.org) 4.0.2 (CC0 or BSD-2-Clause, Loup Vaillant and others), netplay's encryption;
+[Monocypher](https://monocypher.org) 4.0.3 (CC0 or BSD-2-Clause, Loup Vaillant and others), netplay's encryption;
 its license is in `LICENCE.md` there and in the Windows release's `licenses`.
 
 Marvel vs. Capcom 2 and Capcom are trademarks of Capcom; Marvel characters are trademarks of Marvel. This
