@@ -22,6 +22,7 @@
 #ifdef MVC2_NETPLAY
 #include "net_play.h"
 #include "netmenu_sdl.h"
+#include "lobby_view.h"
 #endif
 
 enum { SCALE = 2, CW = 6 * SCALE, CH = 18, LEFT = 32, TOP = 16 };     /* lines of up to 18, closer when more */
@@ -405,6 +406,8 @@ static const char* setting(int a, char* buf, size_t size) {
     return buf;
 }
 
+static void close_menu(void);
+
 static int open_, page, player, row, waiting;   /* waiting: each control set in turn, from row down */
 static int axis_held = -1;  /* a stick or trigger just set: the next waits for it to come back */
 /* a pad's button is set as it's let go. Start or Back held a moment turns the row into FINISH or SKIP,
@@ -426,6 +429,28 @@ int menu_active(void) {
 void menu_open_join(const char* code) {
     open_ = 1, page = PAGE_NETPLAY, player = 0, row = 0, waiting = 0;
     netmenu_open_code(code);
+}
+
+/* a player's question can come up: not over a control being set, a code being put together or the update's box */
+int menu_lobby_ready(void) {
+    return !open_ || (!netmenu_in_lobby() && !waiting && box == BOX_NONE && !(page == PAGE_NETPLAY && netmenu_editing()));
+}
+
+void menu_open_lobby(void) {
+    if (open_) {        /* over the F1 menu, and back to it as it was */
+        netmenu_open_lobby(LOBBY_FROM_MENU);
+        return;
+    }
+    open_ = 1, page = PAGE_NETPLAY, player = 0, row = 0, waiting = 0, news_on = 0;
+    netmenu_open();
+    netmenu_open_lobby(LOBBY_FROM_GAME);
+}
+
+void menu_shut(void) {
+    netmenu_close();
+    if (open_) {
+        close_menu();
+    }
 }
 #endif
 
@@ -658,8 +683,6 @@ static void draw_box(void) {
     }
 }
 
-static void close_menu(void);
-
 static void box_close(void) {
     box = BOX_NONE;
     if (!box_f1) {
@@ -809,6 +832,12 @@ static void draw_controls(int n) {
 
 void menu_draw(uint32_t* frame, int w, int h) {
     int p, x, n;
+#ifdef MVC2_NETPLAY
+    if (netmenu_in_lobby()) {
+        lobby_view_draw(frame, w, h, (double)SDL_GetTicks());
+        return;
+    }
+#endif
     dst = frame, dst_w = w, dst_h = h;
     n = row_line(ROWS) + 3;     /* the last line, the help's second, after the footnote: the same on every tab */
     line_h = (h - TOP - 7 * SCALE) / n < CH ? (h - TOP - 7 * SCALE) / n : CH;
@@ -1156,6 +1185,29 @@ int menu_event(const SDL_Event* e) {
         }
         return 0;
     }
+#ifdef MVC2_NETPLAY
+    if (netmenu_in_lobby()) {
+        SDL_Event m = *e;
+        if (mouse_event(e)) {
+            menu_mouse_event(&m);
+            if (m.type != SDL_EVENT_MOUSE_WHEEL) {
+                static int at_x = -1, at_y = -1;
+                int down = m.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+                int x = (int)(down ? m.button.x : m.motion.x), y = (int)(down ? m.button.y : m.motion.y);
+                if (down || x != at_x || y != at_y) {   /* one that stays put mustn't take back a key's choice */
+                    netmenu_lobby_mouse(down ? m.button.button : 0, x, y);
+                }
+                at_x = x, at_y = y;
+            }
+        } else {
+            netmenu_event(e);
+        }
+        if (netmenu_left()) {
+            close_menu();
+        }
+        return e->type != SDL_EVENT_QUIT;
+    }
+#endif
     if (mouse_event(e)) {
         SDL_Event m = *e;
         mouse(&m);

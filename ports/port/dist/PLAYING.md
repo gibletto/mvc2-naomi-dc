@@ -47,7 +47,8 @@ tells you what and where. Put it there and press Enter.
   - NETPLAY: see Netplay below.
 - **F2:** the arcade's test menu, with its game data and settings (difficulty, timer, free play and so on). Arrows
   choose, Enter sets, Escape goes back. SAVE & EXIT keeps them for the next game.
-- **F3:** frame times.
+- **F3:** frame times. In a netplay match it changes what shows at the top instead: nothing, names, names and ping, or
+  all.
 - **P** or **Pause:** pause, and again to carry on. P only works if no control uses it. Not in netplay.
 - **F9:** switch between the arcade and the Dreamcast.
 - **F10:** scaling (aspect, integer, stretch). **F11** or **Alt+Enter:** full screen.
@@ -236,9 +237,33 @@ pause are off while playing. Escape leaves.
 
 A New 3DS or New 2DS XL can play too, from its bottom screen's NETPLAY button (see its `3DS.md`).
 
+Matches from **Play online** go through our relay, so the other player can't see your IP address. In every other kind of
+match they can, so only play those with people you trust, or use a relay of your own (below).
+
 **From the game:** F1, then Tab to the **NETPLAY** page:
 
-- **Host:** the game restarts and waits for the other player, showing your code. Ctrl+C (or Y on a pad) copies it.
+- **Play online:** the lobby, where you find someone to play. The first time, scan the QR code or open the address shown,
+  and sign in. You see everyone who's there and whether they're hosting, idle, busy or playing. Join someone who's
+  hosting, challenge someone who's idle, or host a game and keep playing while you wait. When someone wants to play, you
+  choose **Play** or **Not now**. The ping by each player is a guess from where you both are; the real one shows in the
+  match. After a match you're both back in the lobby.
+  - Turn **Challenges** off to show as busy. If you turn someone down, they have to wait before asking again. You can also
+    ignore them, for this session or forever, when they ask or by picking them in the list.
+  - **Connection** is how your matches connect. **Relay** hides your IP address. **Direct** can have a lower ping, but you
+    can see each other's IP address, and it's only used when you've both chosen it. If the relay is ever off, the game
+    asks you both if you'd like to play directly instead, and only goes ahead if you both say yes.
+- **Private lobby:** in the lobby, pick **Private lobby** to make one, and give your friends its code. They pick
+  **Private lobby** too and put the code in. Only the players in it see each other, and you stay in it between matches
+  until you leave. A code is also a combo of eight moves, like up, up, down, HK: pick **Enter a combo** and do it with the
+  buttons you play with. On a PC, Ctrl+C copies both and Ctrl+V pastes either. It closes ten minutes after everyone's
+  gone, or after two hours with no match and nobody new. Its games aren't listed on the website: only the two who played
+  can see them, on their account's **Your matches** page.
+- **Your sign-in** is in `lobby.key` next to the game. Don't share that file, or a copy of the folder with it in.
+- **Game stats:** fights you finish from **Play online** are listed on the lobby's website: who played, who won, both
+  teams with their assists and life left, the time left and the longest combos. The player you fought always sees your
+  name. Only game stats and your player name are shown, never your email or anything private. You choose whether to show
+  your name when you sign up, and you can change it on your account page. If you don't, you're "Anonymous".
+- **Host:** the game waits for the other player, showing your code. Ctrl+C (or Y on a pad) copies it.
   Send it to them. On the same network they don't need it.
 - **Join on this network:** joins the first game hosted on your network.
 - **Join with code or IP:** type or paste (Ctrl+V) the host's code, or an `IP:PORT`, then press Enter. On a pad,
@@ -246,6 +271,9 @@ A New 3DS or New 2DS XL can play too, from its bottom screen's NETPLAY button (s
   page, it's filled in for you.
 - **Mode** and **Delay:** leave them on Rollback and Auto, which suit a LAN, a good connection and a far one. See
   "The feel" below. They're kept in `mvc2.cfg` as `net_mode` and `net_delay`.
+- **Show stats:** each player's name and connection, at the top of the screen: none, names, names and ping, or all. F3
+  goes through them during a match. The ping is green up to 60 ms, yellow up to 120 and red above that. `R` is how many
+  frames rollback just had to guess, and `D` is the input delay in frames.
 
 If a router blocks the joining side, their screen shows a code of their own. The host pastes it into **Their code**
 on their screen, and then both routers let the other side in.
@@ -279,6 +307,9 @@ on their screen, and then both routers let the other side in.
   To run one on a 64-bit Linux server: grab `mvc2-relay-linux-x86_64` from the release page (one file, no
   dependencies), run `./mvc2-relay`, and open UDP port 7100 and ports 40000-40999 to it. `./mvc2-relay --help` covers
   other ports and limits.
+
+Two more settings: `net_challenges = off` means nobody in the lobby can challenge you unless you host, and `net_stats` is
+what shows at the top of a match, `off`, `names`, `ping` (names and ping) or `all` (the default).
 
 Everything after the handshake is encrypted, with keys made for that session. The code's key goes into them, so
 only someone with the code can join or listen in. If the two games ever go out of step (a different build, or a

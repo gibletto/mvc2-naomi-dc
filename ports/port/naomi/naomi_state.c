@@ -1251,8 +1251,13 @@ static void pieces_free(PIECES* p) {
 
 void state_close(void) {
     if (undo) {
-        return;
+        state_undo_stop();
+        undo = 0;
     }
+    checks_made = checks_bad = 0;
+    sums_made = sums_units = sums_names = sums_always = 0;
+    sums_bytes = sums_always_bytes = 0;
+    mark_ticks = back_ticks = 0;
     pieces_free(&units);
     pieces_free(&names);
     free(page_first);

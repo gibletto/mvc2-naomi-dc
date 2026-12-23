@@ -790,13 +790,22 @@ function(mvc2_executable TARGET)
     endif()
     if(MVC2_NETPLAY)
         set(NET_SOURCES ${PORT}/net/net_play.c ${PORT}/net/net_udp.c ${PORT}/net/net_code.c ${PORT}/net/net_relay.c
+            ${PORT}/net/lobby_relay.c
             ${PORT}/ext/monocypher/monocypher.c)
+        set(LOBBY_SOURCES ${PORT}/net/lobby.c ${PORT}/net/lobby_link.c ${PORT}/net/qr.c ${PORT}/net/net_opts.c
+            ${PORT}/net/net_stats.c ${PORT}/net/net_report.c ${PORT}/net/lobby_report.c
+            ${PORT}/sdl/lobby_view.c)
+        if(MVC2_VERSION)
+            set_source_files_properties(${PORT}/net/lobby.c PROPERTIES COMPILE_DEFINITIONS MVC2_VERSION_STR="${MVC2_VERSION}")
+        endif()
         if(MVC2_MISTER)
-            target_sources(${TARGET} PRIVATE ${PORT}/mister/mister_net.c ${NET_SOURCES})
+            target_sources(${TARGET} PRIVATE ${PORT}/mister/mister_net.c ${NET_SOURCES} ${LOBBY_SOURCES}
+                ${PORT}/mister/mister_lobby.c ${PORT}/sdl/menu_look.c)
         elseif(NINTENDO_3DS)
             target_sources(${TARGET} PRIVATE ${PORT}/ctr/ctr_net.c ${PORT}/ctr/ctr_netmenu.c ${NET_SOURCES})
         else()
-            target_sources(${TARGET} PRIVATE ${PORT}/sdl/netplay.c ${PORT}/sdl/netmenu_sdl.c ${NET_SOURCES})
+            target_sources(${TARGET} PRIVATE ${PORT}/sdl/netplay.c ${PORT}/sdl/netmenu_sdl.c ${NET_SOURCES}
+                ${LOBBY_SOURCES})
         endif()
         if(MVC2_NET_SAN)
             set_source_files_properties(${NET_SOURCES} ${PORT}/sdl/netplay.c PROPERTIES COMPILE_OPTIONS "${NET_SAN}")

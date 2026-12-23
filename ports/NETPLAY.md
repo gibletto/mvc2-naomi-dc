@@ -31,6 +31,10 @@ so neither player sees the other's address.
 - `port/net/net_code.c`: room codes and STUN messages, with no I/O (`test_net_code.c` tests and fuzzes them).
 - `port/net/net_relay.c`: a host's packets through a relay. `port/relay/mvc2_relay.c` is the relay itself, and
   `net_relay.h` describes its protocol.
+- `port/net/lobby.c`: the online lobby's client, with its connection in `lobby_link.c`, its relay in `lobby_relay.c` and
+  its sign-in's QR code in `qr.c`. `port/sdl/lobby_view.c` draws its screens, on the PC and the MiSTer.
+- `port/net/net_report.c`: a lobby match's finished games as whole numbers, read once a frame can't be rolled back any
+  more, so both sides get the same. `lobby_report.c` sends them.
 - `port/ext/monocypher`: [Monocypher](https://monocypher.org), for keys and encryption.
 - `port/naomi/naomi_state.c`, `state_undo.c`, `port/sys/state_watch.c`: saving and loading the game's state for
   rollback, and the checksum both sides compare.

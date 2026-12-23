@@ -2797,7 +2797,7 @@ const char state_min_text[] =
     "sym f62a57b7 0 4\n"
     "sym f735e768 0 1\n"
     "sym fb0b9c86 0 22\n"
-    "sym fb15fa09 0 4\n"
+    "nosum sym fb15fa09 0 4\n"
     "sym ff8b100a 0 4\n"
     "sym ffa57313 0 20\n"
     "skip sym 1d77e6a5\n"

@@ -220,14 +220,20 @@ const char* config_get(const char* key) {
 
 /* rate: arcade (the board at 31 kHz: 852 by 530 at 27 MHz), arcade15 (at 15 kHz: 852 by 537 interlaced at 13.5 MHz,
    a frame each field), dc (858 by 525 at 27 MHz, the default) or 57 to 61. The Dreamcast's own is dc_rate; without
-   one it plays at rate too */
+   one it plays at rate too. The MiSTer has only rate, which Pinedra Collection writes at each start */
+#ifdef MVC2_MISTER
+#define DC_RATE 0
+#else
+#define DC_RATE (mode == DC)
+#endif
+
 const char* config_rate_word(void) {
-    const char* dc = mode == DC ? config_get("dc_rate") : NULL;
+    const char* dc = DC_RATE ? config_get("dc_rate") : NULL;
     return dc != NULL ? dc : config_get("rate");
 }
 
 void config_rate_set(const char* value) {
-    config_set(mode == DC ? "dc_rate" : "rate", value);
+    config_set(DC_RATE ? "dc_rate" : "rate", value);
 }
 
 /* MVC2_FPS, for a test, is any (0 as fast as it goes) */

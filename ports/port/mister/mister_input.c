@@ -31,7 +31,8 @@ typedef struct {
     int player;
     uint32_t held;                  /* JVS bits from its buttons */
     uint32_t axes;                  /* and from its stick and hat */
-    int coin, select, quit_held;
+    int coin, select;
+    uint64_t quit_since;
     int abs_lo[ABS_HAT0Y + 1], abs_hi[ABS_HAT0Y + 1];
 } DEV;
 
@@ -224,7 +225,7 @@ typedef struct {
     uint32_t pause_asked, pause_state;      /* the OSD's Pause chosen, a count; MISTER_PAUSE_* */
     uint32_t set_asked, set_taken, set_state;   /* a setting asked for (serial << 16 | which << 8 | value), the
                                                    last serial taken; MISTER_SETS_* */
-    int8_t set_value[16];
+    int8_t set_value[MISTER_SET_VALUES];
 } JOY_SHM;
 
 static volatile JOY_SHM* joy;
@@ -232,6 +233,7 @@ static int joy_tried, joy_unpack, joy_note, joy_net, joy_osd;
 static uint32_t pause_seen, set_seen;
 static int pause_pressed;
 static uint32_t joy_last[2];
+static uint64_t joy_held[2];         /* Start and Coin held since */
 
 static int joy_open(void) {
     const char* path = getenv("MVC2_JOY_SHM");
@@ -247,7 +249,7 @@ static int joy_open(void) {
     joy_unpack = fstat(fd, &st) == 0 && st.st_size >= (off_t)offsetof(JOY_SHM, note_serial);
     joy_note = joy_unpack && st.st_size >= (off_t)offsetof(JOY_SHM, net_state);
     joy_net = joy_unpack && st.st_size >= (off_t)offsetof(JOY_SHM, pause_asked);
-    joy_osd = joy_unpack && st.st_size >= (off_t)sizeof *joy;
+    joy_osd = joy_unpack && st.st_size >= (off_t)offsetof(JOY_SHM, set_value) + 16;    /* 16: before the lobby */
     joy = mmap(NULL, sizeof *joy, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     if (joy == MAP_FAILED || joy->magic != JOY_MAGIC || joy->version != 1) {
@@ -304,17 +306,31 @@ void mister_unpacking(const char* name, uint32_t done_kb, uint32_t total_kb) {
     joy->unpack_kb_total = total_kb;
 }
 
+/* a quit's buttons held since (mister_us), or 0: two seconds by the clock, whatever the frame rate */
+#define QUIT_US 2000000u
+#define QUIT_TAKEN ~0ull        /* taken already: not again till they're let go */
+
+static int quit_held(uint64_t* since, int down) {
+    uint64_t now = mister_us();
+    if (!down) {
+        *since = 0;
+        return 0;
+    }
+    if (*since == 0) {
+        *since = now;
+    }
+    return *since != QUIT_TAKEN && now - *since >= QUIT_US;
+}
+
 /* the core's order: right, left, down, up, LP, HP, A1, LK, HK, A2, Start, Coin, Test, Service, Pause */
 static void joy_read(HOST_INPUT* in) {
     static const uint32_t bits[] = { JVS_RIGHT, JVS_LEFT, JVS_DOWN, JVS_UP, JVS_B1, JVS_B2, JVS_B3, JVS_B4, JVS_B5,
                                      JVS_B6, JVS_START, 0, 0, JVS_SERVICE };
-    static int held[2];
     int p, i;
     for (p = 0; p < 2; p++) {
         uint32_t m = joy->joy_mask[p];
         /* Start and Coin held together for two seconds: quit */
-        held[p] = (m & 0xC00) == 0xC00 ? held[p] + 1 : 0;
-        if (held[p] == 120) {
+        if (quit_held(&joy_held[p], (m & 0xC00) == 0xC00)) {
             quit_req = 1;
         }
         for (i = 0; i < (int)(sizeof bits / sizeof bits[0]); i++) {
@@ -349,8 +365,7 @@ void mister_input_read(HOST_INPUT* in) {
         if (d->pad) {
             in->player[d->player] |= d->held | d->axes;
             /* Start and Select held together for two seconds: quit */
-            d->quit_held = (d->held & JVS_START) && d->select ? d->quit_held + 1 : 0;
-            if (d->quit_held == 120) {
+            if (quit_held(&d->quit_since, (d->held & JVS_START) && d->select)) {
                 quit_req = 1;
             }
         } else {
@@ -365,6 +380,17 @@ void mister_input_read(HOST_INPUT* in) {
 
 int mister_input_quit(void) {
     return quit_req;
+}
+
+void mister_input_stay(void) {
+    int i;
+    quit_req = 0;
+    for (i = 0; i < 2; i++) {
+        joy_held[i] = joy_held[i] != 0 ? QUIT_TAKEN : 0;
+    }
+    for (i = 0; i < ndevs; i++) {
+        devs[i].quit_since = devs[i].quit_since != 0 ? QUIT_TAKEN : 0;
+    }
 }
 
 int mister_pause_asked(void) {

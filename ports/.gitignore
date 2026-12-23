@@ -3,3 +3,6 @@ build-*/
 roms/
 *.log
 __pycache__/
+# the lobby sign-in, and games it has not been sent
+lobby.key
+lobby.games

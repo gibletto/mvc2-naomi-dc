@@ -46,6 +46,9 @@ typedef struct {
 /* a fight as the game holds it, copied by the running program (port/game/fight.c) for the OSC output and netplay */
 enum { HOST_SCENE_BOOT, HOST_SCENE_ATTRACT, HOST_SCENE_DEMO, HOST_SCENE_SELECT, HOST_SCENE_VERSUS, HOST_SCENE_FIGHT,
        HOST_SCENE_RESULT, HOST_SCENE_CONTINUE, HOST_SCENE_ENDING, HOST_SCENE_OVER, HOST_SCENE_MENU };
+/* the Dreamcast's own numbers for it (vs_sys.c's round_end_set) */
+enum { HOST_END_KO, HOST_END_HYPER, HOST_END_TEAM_HYPER, HOST_END_DELAYED_HYPER, HOST_END_TIME, HOST_END_DOUBLE_KO,
+       HOST_END_TIME_DRAW };
 typedef struct {
     int16_t vital, vital_red;   /* 144 full, 0 once beaten; the red part, which comes back, ends at vital_red */
     uint8_t pl_type;
@@ -63,6 +66,8 @@ typedef struct {
     int8_t cpu, win_cnt;
     uint8_t hyper_cnt;          /* the hyper combos chained, 1 to 3 */
     uint8_t team_hyper;
+    int16_t combo_most;         /* the hits of its longest combo this fight */
+    int8_t only;                /* a Dreamcast rule: the one of pl that fights alone, else -1 */
 } HOST_TEAM;
 
 typedef struct {
@@ -75,6 +80,8 @@ typedef struct {
     int8_t time_over;
     int8_t winner_id;           /* from vs_st 5: the side, or -1 for a draw */
     int8_t stage_no;
+    int8_t versus;              /* two people's fight */
+    int8_t ending;              /* from vs_st 5: how it ended, a HOST_END_ */
 } HOST_FIGHT;
 
 /* port/game/program.c */

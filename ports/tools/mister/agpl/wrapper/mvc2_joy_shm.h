@@ -16,6 +16,7 @@
 #define MVC2_JOY_SHM_MAGIC   0x3243564Du   /* "MVC2" */
 #define MVC2_JOY_SHM_VERSION 1
 #define MVC2_JOY_PLAYERS     2
+#define MVC2_SET_VALUES      24
 
 typedef struct {
 	uint32_t magic;
@@ -37,7 +38,7 @@ typedef struct {
 	uint32_t set_asked;              // a setting asked for: a serial << 16, MVC2_SET_* << 8, the value
 	uint32_t set_taken;              // the serial of the last one the game took
 	uint32_t set_state;              // the game's MVC2_SETS_* bits
-	int8_t   set_value[16];          // each MVC2_SET_* as saved
+	int8_t   set_value[MVC2_SET_VALUES]; // each MVC2_SET_* as saved
 } MisterJoyShm;
 
 enum { MVC2_NET_OFF, MVC2_NET_CONNECTING, MVC2_NET_PLAYING, MVC2_NET_OVER };
@@ -51,7 +52,9 @@ enum { MVC2_PAUSE_RUNNING, MVC2_PAUSE_PAUSED, MVC2_PAUSE_NET, MVC2_PAUSE_SCRIPT,
 // japan, 1 usa, 2 export, 3 korea, 4 australia); volume= (0 to 100); crop= (-1: none); then three acts, the defaults, a restart and the test menu opened
 enum { MVC2_SET_DIFFICULTY, MVC2_SET_DAMAGE, MVC2_SET_TIMER, MVC2_SET_SPEED, MVC2_SET_CONTINUE, MVC2_SET_JOIN,
 	MVC2_SET_EVENT, MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_FREEPLAY, MVC2_SETS, MVC2_SET_UNLOCK = 10, MVC2_SET_REGION = 11, MVC2_SET_VOLUME = 12,
-	MVC2_SET_CROP = 13, MVC2_SET_DEFAULTS = 14, MVC2_SET_RESTART = 15, MVC2_SET_TEST = 16 };
+	MVC2_SET_CROP = 13, MVC2_SET_DEFAULTS = 14, MVC2_SET_RESTART = 15, MVC2_SET_TEST = 16,
+	MVC2_SET_LOBBY = 18, MVC2_SET_NETSTATS = 19 };
+// LOBBY: 1 opens the online lobby, 0 leaves its match (its value: 1 in one); NETSTATS: 0 none, 1 names, 2 ping, 3 all
 #define MVC2_SETS_SHOWN   1          // set_value holds the arcade's settings
 #define MVC2_SETS_NET     2          // not now: netplay (both sides play the host's)
 #define MVC2_SETS_SCRIPT  4          // not now: a replay or a test runs
@@ -62,5 +65,6 @@ enum { MVC2_SET_DIFFICULTY, MVC2_SET_DAMAGE, MVC2_SET_TIMER, MVC2_SET_SPEED, MVC
 #define MVC2_SETS_UNLOCK  128        // set_value has unlock and the game takes it (an older game doesn't)
 #define MVC2_SETS_TESTMENU 256       // the game opens its test menu when asked
 #define MVC2_SETS_REGION  512        // set_value has the region and the game takes it (an older game doesn't)
+#define MVC2_SETS_LOBBY   1024       // the game has the online lobby
 
 #endif

@@ -1,6 +1,6 @@
 /*
  * fight.c  The fight's state copied from the running program's works, for the OSC output (port/sdl/osc.c) and
- * netplay's auto delay (port/net/net_play.c).
+ * netplay's auto delay (port/net/net_play.c) and finished games (port/net/net_report.c).
  * Built into each game program with its own headers. It only reads, and keeps no data of its own (the program's
  * data is the saved state). Written for this port.
  */
@@ -38,6 +38,22 @@ static int scene( void )
 	return HOST_SCENE_BOOT ;
 }
 
+/* how the fight ended, as the game scores its last hit (vs_sys.c's round_end_set) */
+static int ending( void )
+{
+	const VS_SYS_WORK *vs = &vs_sys_work ;
+
+	if( vs->vs_st < VS_END_WAIT ) return HOST_END_KO ;
+#ifdef TARGET_DC
+	return vs->end_kind ;
+#endif
+	if( vs->winner_id < 0 ) return vs->time_over ? HOST_END_TIME_DRAW : HOST_END_DOUBLE_KO ;
+	if( vs->time_over ) return HOST_END_TIME ;
+	if( !vs->ko_hit_data || !( vs->ko_hit_data->atck_kind & A_HYPER ) ) return HOST_END_KO ;
+	if( vs->team_hyper_flag && vs->be_cnt[vs->winner_id] > 1 ) return HOST_END_TEAM_HYPER ;
+	return vs->team_w[vs->winner_id][0]->team_type == 6 ? HOST_END_DELAYED_HYPER : HOST_END_HYPER ;
+}
+
 void host_fight( HOST_FIGHT *f )
 {
 	int i ;
@@ -68,6 +84,11 @@ void host_fight( HOST_FIGHT *f )
 		t->win_cnt = pl_work[i].win_cnt ;
 		t->hyper_cnt = vs_sys_work.hyper_chain_cnt[i] ;
 		t->team_hyper = vs_sys_work.team_hyper_flag >> i & 1 ;
+		t->combo_most = vs_sys_work.combo_max[i] ;
+		t->only = -1 ;
+#ifdef TARGET_DC
+		if( SystemWork.one_char ) t->only = vs_sys_work.one_char_no[i] >> 1 ;
+#endif
 	}
 	f->vs_st = vs_sys_work.vs_st ;
 	/* the game counts a fight once its win pose is over */
@@ -76,4 +97,6 @@ void host_fight( HOST_FIGHT *f )
 	f->time_over = vs_sys_work.time_over ;
 	f->winner_id = vs_sys_work.winner_id ;
 	f->stage_no = stage_no ;
+	f->versus = SystemWork.vs_flag != 0 ;
+	f->ending = ending() ;
 }

@@ -14,6 +14,9 @@ int menu_active(void);
 void menu_open_join(const char* code);  /* netplay's page over the game, the code filled in */
 void menu_open_update(int now);         /* the note at the start: a newer release is out; now: UPDATE NOW */
 int menu_event(const SDL_Event* e);         /* 1 when it took the event */
+void menu_open_lobby(void);             /* the online lobby over the game or the F1 menu, for a player's question */
+int menu_lobby_ready(void);             /* it can open now */
+void menu_shut(void);                   /* a match begins: the menu closed, on any of its pages */
 enum { MENU_ASK_NONE, MENU_ASK_TEST, MENU_ASK_RESTART };
 int menu_take_ask(void);                    /* what the menu asked for as it closed, once: MENU_ASK_* */
 enum { RENDERER_SOFT, RENDERER_GL, RENDERER_GPU };

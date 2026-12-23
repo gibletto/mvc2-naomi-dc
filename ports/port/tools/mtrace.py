@@ -137,6 +137,11 @@ POOLS = {"Global_work": 0x1D0, "pl_work": 0x5A4}
 SCRATCH = {"common_tex_work", "sprite_work", "vms_disk_work", "peri_send_buff", "peri_recv_buff", "vms_buf_a",
            "vms_buf_b", "str_buf", "str2_buf", "matrix_stack"}
 
+# kept, but out of the checksum whatever the traces saw: the counts of queued text. A routine that draws can queue
+# text too (the Dreamcast's versus records at the character select), so a frame run again undrawn has another count.
+# It is set to 0 before the game runs again, and only the text's printing reads it
+DRAW_COUNTS = {"str_cnt", "str2_cnt"}
+
 
 def program_kept(ranges, syms_txt, drawn=None):
     """One program's traces (RANGES: DIR/ranges_undo.txt, SYMS_TXT: its gen/PROGRAM/state_syms.txt, DRAWN: the trace's
@@ -200,6 +205,7 @@ def names(out, groups):
     - Lines are "sym ID OFF LEN".
     - Words the drawing writes (DRAWN; in POOLS, at the same place in every slot) get "nosum": kept but not
       checksummed, because replayed frames aren't drawn.
+      DRAW_COUNTS too.
     - SCRATCH variables get "skip sym ID". naomi_state.c keeps every other bss variable anyway, unchecksummed, for
       stages and characters no trace played.
     - Main RAM lines pass through. The port's own lines are dropped (naomi_state.c keeps those itself).
@@ -218,7 +224,8 @@ def names(out, groups):
     lines, nosum = [], 0
     for ident in sorted(kept):
         size, key, ds = kept[ident]
-        words = [any(x in ds for x in range(w * 4, w * 4 + 4)) for w in range((size + 3) // 4)]
+        words = [base(key) in DRAW_COUNTS or any(x in ds for x in range(w * 4, w * 4 + 4))
+                 for w in range((size + 3) // 4)]
         w = 0
         while w < len(words):
             e = w
