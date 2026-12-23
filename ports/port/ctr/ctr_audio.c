@@ -828,6 +828,38 @@ void ctr_audio_exit(void) {
     on = 0;
 }
 
+/* the HOME Menu's Close while the program was away: core 1's threads may not run again, so the sound's thread is
+   told to stop and waited for 0.5 s at most, with no wait for its frame; if it hasn't stopped, nothing it may hold is
+   touched (its locks, its channel, NDSP) and the process's end takes it. NDSP was cancelled by APT and needs no
+   finalize. Without this, the wait never ended and the HOME Menu, waiting for the program to close, stopped */
+void ctr_audio_exit_closing(void) {
+    if (!on) {
+        return;
+    }
+    if (threaded) {
+        quit = 1;
+        LightEvent_Signal(&go);
+        if (R_FAILED(threadJoin(thread, 500000000ULL))) {
+            host_log("sound: its thread didn't stop in 0.5 s, left to the process's end");
+            ndspSetMasterVol(0.0f);
+            on = 0;
+            return;
+        }
+        threadFree(thread);
+        thread = NULL;
+        threaded = 0;
+        snd_set_sync(NULL);
+        snd_set_defer(NULL);
+        snd_set_calls(NULL, NULL);
+    }
+    snd_close();
+    ndspChnReset(CHANNEL);
+    ndspExit();
+    linearFree(pcm);
+    pcm = NULL;
+    on = 0;
+}
+
 void ctr_audio_quiet(void) {
     if (on) {
         ndspSetMasterVol(0.0f);

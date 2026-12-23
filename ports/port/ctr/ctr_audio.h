@@ -11,6 +11,7 @@ void ctr_audio_init(void);      /* after start_game: NDSP, and the sound's threa
 void ctr_audio_frame(void);     /* after each naomi_run_frame: the frame's sound is made beside the next frame */
 void ctr_audio_idle(void);      /* before switch_game: waits until the thread is done with the sound's state */
 void ctr_audio_exit(void);      /* at the end */
+void ctr_audio_exit_closing(void);  /* at the end when the HOME Menu closed the program while it was away */
 void ctr_audio_dump(void);      /* the sound chip's sounding channels to the log (SELECT+Y) */
 void ctr_audio_quiet(void);     /* turned down, without waiting for the sound's thread */
 float ctr_audio_own_ms(void);   /* the last frame handed over: its time on core 1, less the lists' stages over it */

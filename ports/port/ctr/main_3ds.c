@@ -910,6 +910,32 @@ static void set_defaults(void) {
 
 volatile int ctr_ending;
 
+/* in the HOME Menu (or an applet) without the GPU: set as the program leaves, cleared as it comes back. Closed from
+   there, APT wakes the program only to end (WAKEUP_CANCEL): the GPU isn't given back, no vblank comes, and threads
+   on core 1 may not run again, so the end waits for none of them (see main's end) */
+static volatile int gpu_away;
+static aptHookCookie away_cookie;
+
+static void away_apt(APT_HookType type, void* param) {
+    (void)param;
+    if (type == APTHOOK_ONSUSPEND) {
+        gpu_away = 1;
+    } else if (type == APTHOOK_ONRESTORE) {
+        gpu_away = 0;
+    }
+}
+
+static int closing_away;    /* the end without waits for the GPU or core 1 */
+
+static int closed_away(void) {
+    /* MVC2_TEST_CLOSE_AWAY=1: a test run's end takes this way too, as Azahar has no HOME Menu to close it from */
+    if (!closing_away && ((gpu_away && aptShouldClose()) || (ctr_ending && getenv("MVC2_TEST_CLOSE_AWAY") != NULL))) {
+        closing_away = 1;
+        host_log("exit: closed from the HOME Menu while away: no waits for the GPU or core 1");
+    }
+    return closing_away;
+}
+
 /* the reason on the bottom screen until START, except in a test run (MVC2_FRAMES or MVC2_SHOT), which ends */
 static int render_on;    /* ctr_render_init done, ctr_render_exit not yet */
 
@@ -917,8 +943,11 @@ static int fail(const char* text) {
     int test = getenv("MVC2_FRAMES") != NULL || getenv("MVC2_SHOT") != NULL;
     ctr_ending = 1;
     host_log("stopped: %s", text);
-    if (!test) {
+    if (!test && !closed_away()) {
         ctr_tell("Marvel vs. Capcom 2", text);
+    }
+    if (closed_away()) {
+        return 1;   /* as main's end: the GPU and core 1 left to the process's end */
     }
     /* citro3d stopped before the screens it draws to */
     if (render_on) {
@@ -938,7 +967,11 @@ static int fail(const char* text) {
 void ctr_stop(const char* text) {
     ctr_save_flush();
     ctr_log_flush();
-    ctr_audio_exit();
+    if (closed_away()) {
+        ctr_audio_exit_closing();
+    } else {
+        ctr_audio_exit();
+    }
     fail(text);
     exit(1);
 }
@@ -1116,6 +1149,7 @@ int main(int argc, char** argv) {
     char* args[3] = { argc > 0 ? argv[0] : "mvc2", NULL, NULL };
     int log_off;
 
+    aptHook(&away_cookie, away_apt, NULL);
     /* whether there's a log: env.txt's MVC2_LOG, else mvc2.cfg's log, read before anything is logged */
     mkdir("sdmc:/3ds", 0777);
     mkdir(HOME, 0777);
@@ -1406,7 +1440,11 @@ int main(int argc, char** argv) {
     if (rec_f != NULL) {
         rec_close();
     }
-    ctr_audio_exit();
+    if (closed_away()) {
+        ctr_audio_exit_closing();
+    } else {
+        ctr_audio_exit();
+    }
     exit_step("the sound stopped");
     ctr_save_flush();
     exit_step("the saves written");
@@ -1436,6 +1474,15 @@ int main(int argc, char** argv) {
     exit_step("the frame log written");
     ctr_log_flush();
     exit_step("the log written");
+    if (closing_away) {
+        /* citro3d, the lists' thread on core 1 and the screens left as they are: stopping them waits for the GPU
+           or for core 1, which never come, and the HOME Menu stops when the program doesn't close in time. The
+           process's end frees them; APT is told the program closed (aptExit) as main returns */
+        aptUnhook(&away_cookie);
+        exit_step("the GPU left as it is");
+        ctr_log_flush();
+        return 0;
+    }
     if (render_on) {
         ctr_render_exit();
         render_on = 0;
@@ -1445,6 +1492,7 @@ int main(int argc, char** argv) {
     if (ctr_rom_error != NULL) {
         return fail(ctr_rom_error);
     }
+    aptUnhook(&away_cookie);
     gfxExit();
     exit_step("the screens closed");
     ctr_log_flush();
