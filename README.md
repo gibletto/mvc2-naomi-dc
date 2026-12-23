@@ -2,7 +2,6 @@
 
 **AI Disclosure**:
 Yes, this used Claude.
-The names in here are Capcom's wherever they could be found, so blame them for `shl1a_06.c` etc.
 
 ## What this is
 
