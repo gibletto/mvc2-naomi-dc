@@ -38,6 +38,11 @@ touch "$s/roms/mvsc2/PUT mvsc2.zip HERE.txt" "$s/disc/PUT THE USA DISC'S FILES H
 lic=$port/LICENSE; [ -f "$lic" ] || lic=${MVC2_DECOMP:-$port/..}/LICENSE    # the public tree has it at its root
 cp "$lic" "$s/LICENSE.txt"
 cp "$port/NOTICE.md" "$s/NOTICE.md"
+# the updater refuses a package with files in other folders
+if (cd "$s" && find . -mindepth 2 -type f) | grep -vE '^\./(licenses/[^/]+|(roms|disc)/.*)$'; then
+    echo "package.sh: the updater of 1.0.1 and before won't take the files above" >&2
+    exit 1
+fi
 chmod 644 "$s"/*.md "$s/LICENSE.txt" "$s/mvc2.cfg" "$s"/*/*/*.txt "$s"/disc/*.txt
 tar --sort=name --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$out/$name.tar.gz" "$name"
 (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")

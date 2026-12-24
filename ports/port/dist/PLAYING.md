@@ -384,7 +384,7 @@ The game's own sound driver runs on an emulated ARM7 and DSP, and the port decod
 ### Your own songs
 
 Put Ogg Vorbis files in the `music` folder next to the executable, named after the song they replace: `SELC.ogg` is
-the character select, `S010.ogg` the desert. `music/README.txt` has every name. They play in both versions. Songs you
+the character select, `S010.ogg` the desert. `MUSIC.txt` has every name. They play in both versions. Songs you
 have no file for stay the game's own, and packs made for the Steam collection (`.sngw`) work as they are.
 
 A song starts again from the top when it ends. The tags `LoopStart` and `LoopEnd` (or `LOOPSTART` and `LOOPLENGTH`),

@@ -1,4 +1,4 @@
-Your own songs go in here.
+Your own songs go in the music folder, next to the game. If there isn't one, make it.
 
 Use Ogg Vorbis files (.ogg) named after the song they replace:
 

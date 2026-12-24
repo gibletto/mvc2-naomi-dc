@@ -260,6 +260,8 @@ jobs:
           touch "$dir/disc/PUT THE USA DISC'S FILES HERE.txt"
           cp ../LICENSE "$dir/LICENSE.txt"
           cp NOTICE.md "$dir/NOTICE.md"
+          # the updater of 1.0.1 and before refuses a package with files in other folders
+          if (cd "$dir" && find . -mindepth 2 -type f) | grep -vE '^\./(licenses/[^/]+|(roms|disc)/.*)$'; then exit 1; fi
           (cd ../dist && zip -r -9 "$name.zip" "$name")
           (cd ../dist && sha256sum "$name.zip" > "$name.zip.sha256")
           echo "name=$name" >> "$GITHUB_OUTPUT"

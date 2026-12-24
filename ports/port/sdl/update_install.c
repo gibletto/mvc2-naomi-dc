@@ -92,7 +92,8 @@ static int player_file(const char* s) {
     static const char* const mine[] = { "disc", "roms", "licenses", "mvc2.cfg", "eeprom.bin", "backup.bin",
                                         "vmu_save_A1.bin", "update_check.txt", OLD_LIST };
     size_t i, n = strlen(s);
-    if (strncmp(s, "disc/", 5) == 0 || strncmp(s, "roms/", 5) == 0) {
+    if (strncmp(s, "disc/", 5) == 0 || strncmp(s, "roms/", 5) == 0 || strncmp(s, "music/", 6) == 0 ||
+        strncmp(s, "palettes/", 9) == 0) {
         return 1;
     }
     for (i = 0; i < sizeof mine / sizeof mine[0]; i++) {
