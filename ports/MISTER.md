@@ -178,8 +178,8 @@ pictures. Press F12 and go to the game's page:
 
 - **Play online:** opens the lobby on the game's own screen, where you find someone to play. The first time, scan the QR
   code with your phone and sign in. Move with the stick; button 1 (LP) or Start chooses and button 2 (HP) goes back. You can host a game and
-  keep playing while you wait. **Connection** is on Relay, which keeps your IP address from the other player. If the
-  relay is ever off, it asks you both before playing directly. Finished games are listed on the lobby's website, with
+  keep playing while you wait. **Connection** is on Relay, which keeps your IP address from the other player. When playing
+  directly would be much faster, you can pick **Join direct** for that match, if you both agree. If the relay is ever off, it asks you both before playing directly. Finished games are listed on the lobby's website, with
   your name only if you chose that when you signed up. To leave a match, hold Start and Coin, or use this page.
 - **On screen:** what a match from the lobby shows at the top: nothing, names, names and ping, or all.
 - **Host:** the game restarts and waits. The page shows your code to give the other player.
@@ -188,7 +188,7 @@ pictures. Press F12 and go to the game's page:
 - **Mode** and **Input delay:** leave them on Rollback and Auto, which suit a LAN and the internet alike. Auto (prefer
   delay) gives a long-distance match fewer corrections for a little more delay, and Auto (prefer rollback) does the
   opposite. Your delay only changes your own screen: if the other player seems to teleport, pick Auto (prefer
-  delay). More delay, less teleporting. No rollback is for a wired LAN tournament. The page explains
+  delay). More delay, less teleporting. Delay mode is for a wired LAN tournament. The page explains
   each choice.
 
 The game comes back when the session ends. The settings are saved in `games/mvc2/netplay.txt`. Everything after the

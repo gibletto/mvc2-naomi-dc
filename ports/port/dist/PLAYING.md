@@ -34,18 +34,22 @@ tells you what and where. Put it there and press Enter.
 
 5 is coin, 9 is service.
 
-- **F1** (or Back with the right shoulder held, or both sticks clicked in): the menu, on four pages (Tab or a shoulder button turns the page).
+- **F1** (or Back with the right shoulder held, or both sticks clicked in): the menu, on five pages (Tab or a shoulder button turns the page).
   The mouse works too: click a tab or a row, click a value to change it (the `<` goes back, a right click too), or
   turn the wheel over it. Escape closes.
   - CONTROLS: press Enter on a control, then press the key or button you want for it, and then for each control
     below it in turn, down to COIN. F2 skips one, Escape or F1 finishes. On a pad, hold Back until the row says
     SKIP, or Start until it says FINISH, and let go (a quick press sets them like any other button). Delete puts a
     control back to its default.
-  - SETTINGS: the sound, UNLOCK ALL, REGION, the test menu, a restart and REMIND ME (UNLOCK ALL and REGION wait for
+  - SETTINGS: the menus' language, UNLOCK ALL, REGION, the test menu, a restart and REMIND ME (UNLOCK ALL and REGION wait for
     a restart, so they have a `*`).
   - DISPLAY: the renderer, picture, sprites, HUD and full screen, and the game's speed (RATE), VSYNC and VRR, all
     working right away.
+  - SOUND: the volume, where the sound goes and, on Windows, its mode.
   - NETPLAY: see Netplay below.
+- **F5** in the menu, or Y on a pad: English or Japanese menus (日本語 / English). The label at the top right does the
+  same. The menus start in your computer's language; `menu_language` in `mvc2.cfg` keeps your choice (`en`, `ja` or
+  `auto`). On the MiSTer they start in English, and it's button 3 in the lobby.
 - **F2:** the arcade's test menu, with its game data and settings (difficulty, timer, free play and so on). Arrows
   choose, Enter sets, Escape goes back. SAVE & EXIT keeps them for the next game.
 - **F3:** frame times. In a netplay match it changes what shows at the top instead: nothing, names, names and ping, or
@@ -249,13 +253,15 @@ match they can, so only play those with people you trust, or use a relay of your
 - **Play online:** the lobby, where you find someone to play. The first time, scan the QR code or open the address shown,
   and sign in. You see everyone who's there and whether they're hosting, idle, busy or playing. Join someone who's
   hosting, challenge someone who's idle, or host a game and keep playing while you wait. When someone wants to play, you
-  choose **Play** or **Not now**. The ping by each player is a guess from where you both are; the real one shows in the
-  match. After a match you're both back in the lobby. If a player's version isn't yours, pick them to see which of
+  choose **Play** or **Not now**. The pings by each player are guesses from where you both are: through the
+  relay, then direct in brackets. The real one shows in the match. After a match you're both back in the lobby. If a player's version isn't yours, pick them to see which of
   you needs to update.
   - Turn **Challenges** off to show as busy. If you turn someone down, they have to wait before asking again. You can also
     ignore them, for this session or forever, when they ask or by picking them in the list.
   - **Connection** is how your matches connect. **Relay** hides your IP address. **Direct** can have a lower ping, but you
-    can see each other's IP address, and it's only used when you've both chosen it. If the relay is ever off, the game
+    can see each other's IP address, and it's only used when you've both chosen it. When direct would be much faster,
+    you can also pick **Join direct** for that match alone, and the other player picks **Play direct** or **Play by
+    relay**. If the relay is ever off, the game
     asks you both if you'd like to play directly instead, and only goes ahead if you both say yes.
 - **Private lobby:** in the lobby, pick **Private lobby** to make one, and give your friends its code. They pick
   **Private lobby** too and put the code in. Only the players in it see each other, and you stay in it between matches

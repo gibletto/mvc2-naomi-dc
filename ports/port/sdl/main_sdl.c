@@ -30,6 +30,7 @@
 #include "menu_sdl.h"
 #include "menu_font.h"
 #include "menu_look.h"
+#include "menu_words.h"
 #include "update_check.h"
 #include "test_mode.h"
 #include "hunt.h"
@@ -1856,6 +1857,19 @@ void host_out_of_memory(const char* what, size_t bytes) {
     exit(1);
 }
 
+/* the computer's first language is Japanese */
+static int system_japanese(void) {
+#ifdef MVC2_SDL3
+    SDL_Locale** l = SDL_GetPreferredLocales(NULL);
+    int ja = l != NULL && l[0] != NULL && strcmp(l[0]->language, "ja") == 0;
+#else
+    SDL_Locale* l = SDL_GetPreferredLocales();
+    int ja = l != NULL && l[0].language != NULL && strcmp(l[0].language, "ja") == 0;
+#endif
+    SDL_free(l);
+    return ja;
+}
+
 int main(int argc, char** argv) {
     int quit = 0;
 #ifdef MVC2_NETPLAY
@@ -1911,6 +1925,7 @@ int main(int argc, char** argv) {
         stop_box(text);
         return 1;
     }
+    words_system(system_japanese());
 #ifdef _WIN32
     config_read();
     if (config_get("console") != NULL && strcmp(config_get("console"), "yes") == 0) {

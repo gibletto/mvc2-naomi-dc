@@ -33,7 +33,7 @@ Your sign-in is kept in `lobby.key` next to the game. Don't share that file.
 
 This is where you meet other players.
 
-<img src="docs/netplay/lobby.png" width="560" alt="The lobby, with players hosting, idle, busy and playing, and a ping beside each">
+<img src="docs/netplay/lobby.png" width="560" alt="The lobby, with players hosting, idle, busy and playing, and two pings beside each: by relay, then direct">
 
 - **Hosting:** they're waiting for someone. Pick them and choose **Join**.
 - **Idle:** they're here but not hosting. You can still **challenge** them.
@@ -43,7 +43,7 @@ This is where you meet other players.
 Nobody about? Pick **Host a game** and go back to playing. You're told when someone wants to join, even with the F1 menu
 open, or the test menu on the MiSTer.
 
-The ping is a guess from where you both are. Green is good (up to 60 ms), yellow is playable (up to 120), and red will
+The pings are guesses from where you both are: first through the relay, then direct in brackets. Green is good (up to 60 ms), yellow is playable (up to 120), and red will
 feel laggy.
 
 If a player is greyed out with a version number, your games don't match. Pick them to see which of you needs to update.
@@ -82,14 +82,20 @@ after two hours with no matches and nobody new.
 
 **Connection** in the lobby is how your matches connect.
 
-- **Relay** is the normal setting. Your match goes through our server, so the other player never sees your IP address.
-  It also works when a router would block you from connecting.
+- **Relay** is the normal setting. Your match goes through a relay server near you, so the other player never sees your IP
+  address. It also works when a router would block you from connecting.
 - **Direct** goes straight from you to them. You can each see the other's IP address, so only use it with people you
   trust.
 
-**The relay adds some ping,** because everything makes a stop on the way. If you live far apart, you may hardly notice.
-If you live close together, you will notice it more: a PC and a MiSTer in the same house had about 50 ms through the
-relay. Rollback hides most of that.
+**The relay usually adds only a few ms.** It's [Cloudflare's](https://developers.cloudflare.com/realtime/turn/), with
+servers all over the world. What the games send each other is encrypted, so the relay can't read it. If one of you can't
+reach it, you play through our own relay instead, which can be further away.
+
+**When direct would be much faster,** you're offered it for that match alone, even when you're on Relay. Pick a player and
+you'll see **Join direct** (or **Challenge direct**). They're told you chose direct, and pick **Play direct** or **Play
+by relay**.
+
+<img src="docs/netplay/direct.png" width="560" alt="A player's box, with their pings by relay and direct, offering Challenge and Challenge direct">
 
 Direct is only used when you've **both** picked it. If one of you is on Relay, you both get the relay. If the relay is
 ever down, you're both asked before connecting directly.
@@ -163,8 +169,9 @@ so neither player sees the other's address.
 - `port/net/net_code.c`: room codes and STUN messages, with no I/O (`test_net_code.c` tests and fuzzes them).
 - `port/net/net_relay.c`: a host's packets through a relay. `port/relay/mvc2_relay.c` is the relay itself, and
   `net_relay.h` describes its protocol.
-- `port/net/lobby.c`: the online lobby's client, with its connection in `lobby_link.c`, its relay in `lobby_relay.c` and
-  its sign-in's QR code in `qr.c`. `port/sdl/lobby_view.c` draws its screens, on the PC and the MiSTer.
+- `port/net/lobby.c`: the online lobby's client, with its connection in `lobby_link.c` and its sign-in's QR code in
+  `qr.c`. `lobby_turn.c` takes a match through a TURN service (`net_turn.c` is the client), and `lobby_relay.c` through
+  the lobby's own relay. `port/sdl/lobby_view.c` draws its screens, on the PC and the MiSTer.
 - `port/net/net_report.c`: a lobby match's finished games as whole numbers, read once a frame can't be rolled back any
   more, so both sides get the same. `lobby_report.c` sends them.
 - `port/ext/monocypher`: [Monocypher](https://monocypher.org), for keys and encryption.
@@ -279,6 +286,7 @@ mvc2 --join 127.0.0.1:7124
 - `MVC2_NET_STRESS=N`: roll back N frames every frame and run them again, comparing checksums.
 - `MVC2_NET_TEST_DESYNC=frame`: this side alone holds left for 30 frames from there, to check the match ends.
 - `MVC2_NET_RELAY=ip:port`: host through a relay.
+- `MVC2_LOGIN_MS=ms`: how often a lobby match gets a new login for the TURN service (default ten minutes).
 - `MVC2_NET_LOG=file`: each side's checksums, to compare.
 
 On the 3DS (in `env.txt`, in Azahar or on the console; Azahar uses the PC's sockets, so `127.0.0.1` reaches a PC
