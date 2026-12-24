@@ -43,7 +43,8 @@ typedef struct {
     char* bss_end;
 } HOST_SPAN;
 
-/* a fight as the game holds it, copied by the running program (port/game/fight.c) for the OSC output and netplay */
+/* a fight as the game holds it, copied by the running program (port/game/fight.c),
+   for the OSC output, netplay and players' own colours */
 enum { HOST_SCENE_BOOT, HOST_SCENE_ATTRACT, HOST_SCENE_DEMO, HOST_SCENE_SELECT, HOST_SCENE_VERSUS, HOST_SCENE_FIGHT,
        HOST_SCENE_RESULT, HOST_SCENE_CONTINUE, HOST_SCENE_ENDING, HOST_SCENE_OVER, HOST_SCENE_MENU };
 /* the Dreamcast's own numbers for it (vs_sys.c's round_end_set) */
@@ -56,6 +57,12 @@ typedef struct {
     uint8_t assist;             /* its assist type: 0 alpha, 1 beta, 2 gamma */
     uint8_t be_flag;            /* on the screen: on point, called in, or in a team hyper combo */
     uint8_t in_hyper;           /* in a hyper combo */
+    /* known before the fight too: */
+    int8_t load_type, load_color;   /* the fighter and the colour picked */
+    int8_t pl_color;            /* the colour it has, 0 to 5 */
+    uint8_t body_rows;          /* how many of its rows are its body: 1 or 2 */
+    const uint16_t* colors;     /* its file's colours: 6 sets of 8 rows of 16, then 8 flashes of its body rows, then others
+                                   (custom_color.c); NULL before one is loaded */
 } HOST_FIGHTER;
 
 typedef struct {

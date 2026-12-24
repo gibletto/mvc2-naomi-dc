@@ -25,6 +25,7 @@
 #include "naomi_state.h"
 #include "rd.h"
 #include "../nl/nl_port.h"
+#include "../sdl/custom_color.h"
 #include "rd_gl1.h"
 #include "frame_log.h"
 #include "../sdl/diag.h"
@@ -290,8 +291,8 @@ static void lobby_show(void) {
 }
 
 /* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=,
-   volume=, unlock= and region= from mvc2.cfg, a restart to take them, and the test menu. The settings, unlock, the test menu
-   and the restart are off in netplay, while a replay or a test plays, or in the test menu; crop and the volume can
+   volume=, unlock=, region= and custom_colors= from mvc2.cfg, a restart to take them, and the test menu. The settings, unlock, the test menu
+   and the restart are off in netplay, while a replay or a test plays, or in the test menu; crop, the palettes and the volume can
    change any time, since they only change how the game is shown and heard. */
 static int restart_req, restart_fresh;
 static int leave_req;       /* the lobby's match to be left */
@@ -326,6 +327,9 @@ static void settings_poll(void) {
         snprintf(text, sizeof text, "%d", value < 0 ? 0 : value > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : value);
         config_set("crop", text);
         host_log("settings: crop set to %s, taken at the next start", text);
+    } else if (asked && which == MISTER_SET_PALETTES && value >= 0 && value < 3) {
+        custom_color_turn(value - custom_color_shown());
+        host_log("settings: palettes set to %s", custom_color_word());
     } else if (asked && which == MISTER_SET_VOLUME) {
         snd_save_volume(value);
         host_log("settings: volume set to %d", snd_volume());
@@ -373,12 +377,13 @@ static void settings_poll(void) {
     values[MISTER_SET_VOLUME] = (int8_t)snd_volume();
     values[MISTER_SET_UNLOCK] = (int8_t)unlock_saved();
     values[MISTER_SET_REGION] = (int8_t)config_region();
+    values[MISTER_SET_PALETTES] = (int8_t)custom_color_shown();
 #ifdef MVC2_NETPLAY
     values[MISTER_SET_LOBBY] = (int8_t)lobby_meeting();
     values[MISTER_SET_NETSTATS] = (int8_t)net_opt_stats();
     state |= MISTER_SETS_LOBBY;
 #endif
-    state |= MISTER_SETS_VOLUME | MISTER_SETS_UNLOCK | (dc ? 0 : MISTER_SETS_TESTMENU | MISTER_SETS_REGION);
+    state |= MISTER_SETS_VOLUME | MISTER_SETS_UNLOCK | MISTER_SETS_PALETTES | (dc ? 0 : MISTER_SETS_TESTMENU | MISTER_SETS_REGION);
     /* netplay plays the host's, a test run its own; the Dreamcast's disc is always the USA's */
     if (!(state & (MISTER_SETS_NET | MISTER_SETS_SCRIPT)) &&
         (unlock_saved() != (host_unlock != 0) || (!dc && config_region() != host_country))) {
@@ -1247,6 +1252,7 @@ int main(int argc, char** argv) {
     }
     pace_init();
     rd_quality(config_get("render"));
+    custom_color_start();
     fl_timing = getenv("MVC2_LOAD_TIMES") != NULL && atoi(getenv("MVC2_LOAD_TIMES")) != 0;
     nl_tex_later = 1;
     if (!mister_gl_init()) {
@@ -1431,6 +1437,7 @@ int main(int argc, char** argv) {
             if (net_t0 == 0) {
                 net_behind();
             }
+            custom_color_net();
         } else
 #endif
         {

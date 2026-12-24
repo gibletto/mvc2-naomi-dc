@@ -204,6 +204,8 @@ static void seq_work(int request, int unused) {
     seq_game((uint32_t)request);
 }
 
+static SND_MIXER mixer;         /* snd_set_mixer's: the Dreamcast's music */
+
 /* the requests each of the last frames made, as heard. A frame run again after a load (its first run was on a guess
    at the other side's input) makes only those its runs before didn't, late by the frames gone back */
 #define HEARD_FRAMES 32
@@ -254,6 +256,70 @@ static void seq_request(uint32_t request) {
     }
 }
 
+/* ---- the player's own songs in place of the sequenced ones, which are the arcade's: the Dreamcast streams them ---- */
+
+const SND_MUSIC* snd_music;
+static void (*music_again_fn)(void);
+static uint32_t music_seq;              /* the last song started, 0 when stopped */
+
+#define SEQ_SONG 0xA8
+#define SEQ_SONG_STOP 0xA8              /* song 0 */
+
+static const char* const seq_songs[] = { NULL, "SELC", NULL, "HERE", "CONT", "OVER", "RANK", NULL, "WINS" };
+
+/* a request as the driver is to have it: one for a song that has a file stops the driver's instead */
+static uint32_t music_request(uint32_t request) {
+    static int total = 127, song = 127;
+    uint32_t v = request >> 16 & 0xFF;
+    if ((request & 0xFF) == SEQ_SONG && request >> 24 == 0) {
+        const char* name = v < sizeof seq_songs / sizeof seq_songs[0] ? seq_songs[v] : NULL;
+        music_seq = v != 0 ? request : 0;
+        if (name != NULL && snd_music->start(MUSIC_SEQ, name)) {
+            return SEQ_SONG_STOP;
+        }
+        snd_music->stop(MUSIC_SEQ);
+    } else if (request >> 24 == 0) {
+        switch (request & 0xFFFF) {
+        case 0x00A0:
+            if (v == 1) {               /* all sound off */
+                music_seq = 0;
+                snd_music->stop(MUSIC_SEQ);
+            }
+            break;
+        case 0x01A0:
+        case 0x04A0:
+            *((request & 0xFFFF) == 0x01A0 ? &total : &song) = (int)(v & 127);
+            snd_music->level(MUSIC_SEQ, (total - 127 + song - 127) * 7 - MUSIC_DOWN);
+            break;
+        case 0x0AA0:
+            snd_music->fade(MUSIC_SEQ, 340.0 / ((v & 127) != 0 ? v & 127 : 1));    /* about as fast as the driver's */
+            break;
+        }
+    }
+    return request;
+}
+
+void snd_set_music(const SND_MUSIC* music) {
+    snd_music = music;
+}
+
+void snd_set_music_again(void (*fn)(void)) {
+    music_again_fn = fn;
+}
+
+void snd_music_again(void) {
+    if (mixer != NULL) {
+        if (music_again_fn != NULL) {
+            music_again_fn();
+        }
+    } else {
+        s3l_music_again();
+        if (music_seq != 0) {
+            seq_request(music_request(music_seq));
+        }
+    }
+}
+
 int32_t nlsndSeqRequest(uint32_t request) {
     if (!(request & SND_REQ_VALID)) {
         return -2;
@@ -261,7 +327,7 @@ int32_t nlsndSeqRequest(uint32_t request) {
     if (!snd_enabled() || !inited || !heard_new(request)) {
         return 0;
     }
-    seq_request(request);
+    seq_request(snd_music != NULL && mixer == NULL ? music_request(request) : request);
     return 0;
 }
 
@@ -836,7 +902,6 @@ static int16_t mix_buf[2 * 2048];   /* the mixer's part of the next frame */
 static uint32_t frac;
 static uint32_t base_us = FRAME_US, frame_us = FRAME_US;
 static int prepared;                /* mix_buf holds the next frame's */
-static SND_MIXER mixer;
 static void (*sync_fn)(void);
 static int (*defer_fn)(SND_WORK work, int a, int b);
 static int dbg = -1;            /* MVC2_SNDDBG: the time the AICA takes; =n the chip's state every n frames */
@@ -925,6 +990,9 @@ void snd_prepare(void) {
     if (snd_enabled()) {
         if (mixer != NULL) {
             mixer(mix_buf, (int)n);
+        }
+        if (snd_music != NULL) {
+            snd_music->mix(mix_buf, (int)n);
         }
         s3l_stage();
     }
@@ -1024,7 +1092,7 @@ int snd_frame_extra(const int16_t** out) {
         return frame_extra_mixed(out);
     }
 #endif
-    if (!snd_enabled() || !inited || mixer != NULL) {
+    if (!snd_enabled() || !inited || mixer != NULL || snd_music != NULL) {
         return 0;
     }
     frac += AICA_RATE * base_us;

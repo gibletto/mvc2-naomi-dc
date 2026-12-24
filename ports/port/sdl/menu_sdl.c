@@ -18,8 +18,10 @@
 #include "menu_font.h"
 #include "menu_look.h"
 #include "menu_words.h"
+#include "music.h"
 #include "snd.h"
 #include "update_check.h"
+#include "custom_color.h"
 #ifdef MVC2_NETPLAY
 #include "net_play.h"
 #include "netmenu_sdl.h"
@@ -54,14 +56,16 @@ enum {
     PAGES
 };
 enum {
-    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_FULL, ROW_RATE, ROW_VSYNC, ROW_VRR,
-    ROW_OUTPUT, ROW_MODE, ROW_VOLUME, ROW_WORDS, ROW_UNLOCK, ROW_REGION, ROW_TEST, ROW_RESTART, ROW_UPDATE, ROW_DONE,
-    ROW_EXIT, ROWS
+    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_COLORS, ROW_FULL, ROW_RATE, ROW_VSYNC, ROW_VRR,
+    ROW_OUTPUT, ROW_MODE, ROW_VOLUME, ROW_MUSIC, ROW_MUSIC_VOLUME, ROW_WORDS, ROW_UNLOCK, ROW_REGION, ROW_TEST, ROW_RESTART, ROW_UPDATE,
+    ROW_CHECK, ROW_DONE, ROW_EXIT, ROWS
 };
 
-/* a row left out: the sound's mode but on Windows */
+/* a row left out: the sound's mode but on Windows, the songs' volume with none, and the update's check in a build
+   without a version */
 static int row_hidden(int a) {
-    return a == ROW_MODE && sdl_audio_mode() < 0;
+    return (a == ROW_MODE && sdl_audio_mode() < 0) || (a == ROW_MUSIC_VOLUME && music_songs() == 0) ||
+           (a == ROW_CHECK && !update_can_ask());
 }
 
 /* the arcade's region and test menu: greyed out in the Dreamcast version */
@@ -87,9 +91,14 @@ static int netting(void) {
 #endif
 }
 
+/* a newer release, not in netplay */
+static int news_shown(void) {
+    return update_newer() != NULL && !netting();
+}
+
 /* rows that can't be chosen now: the region and the test menu are the arcade's, the rate netplay's */
 static int row_off(int a) {
-    return a == ROW_RATE ? netting() : (a == ROW_REGION || a == ROW_TEST) && !arcade();
+    return a == ROW_RATE ? netting() : a == ROW_MUSIC ? music_songs() == 0 : (a == ROW_REGION || a == ROW_TEST) && !arcade();
 }
 
 /* the setting tabs' groups: the name over each group's first row ("" for a gap alone), or NULL */
@@ -97,7 +106,8 @@ static const char* group(int a) {
     return a == ROW_RENDERER     ? "SCREEN"
            : a == ROW_RATE       ? "TIMING"
            : a == ROW_OUTPUT     ? "SOUND"
-           : a == ROW_WORDS      ? "GAME"
+           : a == ROW_WORDS      ? ""      /* the menus' language, not the game's */
+           : a == ROW_UNLOCK     ? "GAME"
            : a == ROW_UPDATE     ? "UPDATES"
            : a == ROW_DONE       ? ""
                                  : NULL;
@@ -376,6 +386,8 @@ static const char* setting(int a, char* buf, size_t size) {
         snprintf(buf, size, "%s", words_japanese() ? "日本語" : "ENGLISH");
     } else if (a == ROW_UNLOCK) {
         snprintf(buf, size, "%s", tr(unlock_saved() ? "ON" : "OFF"));
+    } else if (a == ROW_COLORS) {
+        snprintf(buf, size, "%s", tr(custom_color_word()));
     } else if (a == ROW_UPDATE) {
         snprintf(buf, size, "%s", tr(update_remind() ? "ON" : "OFF"));
     } else if (a == ROW_OUTPUT) {
@@ -395,6 +407,10 @@ static const char* setting(int a, char* buf, size_t size) {
         snprintf(buf, size, "%s", tr(modes[sdl_audio_mode()]));
     } else if (a == ROW_VOLUME) {
         snprintf(buf, size, "%3d", snd_volume());     /* three wide, so the meter after it stays put */
+    } else if (a == ROW_MUSIC) {
+        snprintf(buf, size, "%s", tr(music_on() ? "ON" : "OFF"));
+    } else if (a == ROW_MUSIC_VOLUME) {
+        snprintf(buf, size, "%3d", music_volume());
     } else if (a == ROW_REGION) {
         snprintf(buf, size, "%s", tr(region_name(config_region())));
     } else if (renderer_kind() != RENDERER_SOFT) {
@@ -503,12 +519,16 @@ static const char* row_name(int a) {
     case ROW_OUTPUT: return "OUTPUT";
     case ROW_MODE: return tr_in("sound", "MODE");
     case ROW_VOLUME: return "VOLUME";
+    case ROW_MUSIC: return "YOUR SONGS";
+    case ROW_MUSIC_VOLUME: return "SONG VOLUME";
     case ROW_WORDS: return "LANGUAGE/言語";      /* the same in both, so either player finds it */
+    case ROW_COLORS: return "PALETTES";
     case ROW_UNLOCK: return "UNLOCK ALL*";
     case ROW_REGION: return "REGION*";
     case ROW_TEST: return "TEST MENU";
     case ROW_RESTART: return changes_waiting() ? "RESTART TO TAKE THE CHANGES" : "RESTART THE GAME";
     case ROW_UPDATE: return "REMIND ME";
+    case ROW_CHECK: return news_shown() ? tr_in("settings", "UPDATE NOW") : "CHECK NOW";
     case ROW_DONE: return tr_in("settings", "DONE");
     default: return "EXIT THE GAME";
     }
@@ -566,11 +586,6 @@ static int draw_value(int line, const char* v, int chosen) {
     draw_text(VALUE + 2, line, v, chosen ? LOOK_PICK : LOOK_VALUE);
     draw_text(col, line, ">", LOOK_ARROW);
     return col + 1;
-}
-
-/* a newer release, not in netplay */
-static int news_shown(void) {
-    return update_newer() != NULL && !netting();
 }
 
 /* this build's version, small and dim at the top right; under it the way to the other language, and a newer
@@ -751,6 +766,19 @@ static void group_box(int first, int last_line) {
     }
 }
 
+/* beside CHECK NOW: how the check went */
+static const char* check_said(char* buf, size_t size) {
+    int st = update_asked();
+    if (st == UPDATE_ASKING) {
+        return tr("CHECKING...");
+    }
+    if (update_newer() != NULL) {
+        snprintf(buf, size, tr("%s IS OUT"), update_newer());
+        return buf;
+    }
+    return st == UPDATE_CHECKED ? tr("YOU HAVE THE LATEST") : st == UPDATE_UNKNOWN ? tr("COULDN'T CHECK") : "";
+}
+
 static void draw_settings(int n) {
     char one[120];
     int a, star = 0, first = -1, last = -1;
@@ -770,8 +798,10 @@ static void draw_settings(int n) {
         draw_text(1, last, tr(row_name(a)), row_off(a) ? LOOK_OFF : a == row && !news_on ? LOOK_VALUE : LOOK_LABEL);
         if (a == ROW_TEST) {
             draw_text(VALUE, last, tr(row_off(a) ? "F2  (ARCADE ONLY)" : "F2"), row_off(a) ? LOOK_OFF : LOOK_ARROW);
+        } else if (a == ROW_CHECK) {
+            draw_text(VALUE, last, check_said(one, sizeof one), LOOK_WORD);
         } else if (row_off(a)) {     /* the region in the Dreamcast version; the rate in netplay */
-            draw_text(VALUE, last, tr(a == ROW_RATE ? "NETPLAY'S" : "USA  (ARCADE ONLY)"), LOOK_OFF);
+            draw_text(VALUE, last, tr(a == ROW_RATE ? "NETPLAY'S" : a == ROW_MUSIC ? "NONE IN THE MUSIC FOLDER" : "USA  (ARCADE ONLY)"), LOOK_OFF);
         } else if (a < ROW_TEST || a == ROW_UPDATE) {
             int col = draw_value(last, setting(a, one, sizeof one), a == row && !news_on);
             if (row_new(a)) {
@@ -782,6 +812,14 @@ static void draw_settings(int n) {
                 if (snd_volume() == 0) {
                     draw_text(col + 14, last, tr("OFF"), LOOK_WORD);
                 }
+            }
+            if (a == ROW_MUSIC) {
+                char many[40];
+                snprintf(many, sizeof many, tr("(%d FOUND)"), music_songs());
+                draw_text(col + 1, last, many, LOOK_WORD);
+            }
+            if (a == ROW_MUSIC_VOLUME) {
+                look_meter(dst, dst_w, dst_h, LEFT + (col + 1) * CW, line_y(last) + 1, 20, music_volume() / 2);
             }
             if (a == ROW_UPDATE) {
                 draw_text(col + 1, last, tr("WHEN THERE'S A NEW VERSION"), LOOK_WORD);
@@ -1052,6 +1090,10 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         } else {
             change_volume(left ? -1 : 1);
         }
+    } else if ((left || right || enter) && row == ROW_MUSIC && !row_off(row)) {
+        music_set_on(!music_on());
+    } else if ((left || right || reset) && row == ROW_MUSIC_VOLUME) {
+        music_save_volume(reset ? 100 : music_volume() / 10 * 10 + (left ? -10 : 10));
     } else if ((left || right || enter) && row == ROW_REGION && !row_off(row)) {
         change_region(left ? -1 : 1);
     } else if ((left || right || enter) && row == ROW_RENDERER) {
@@ -1060,6 +1102,14 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         change_picture(1);
     } else if ((left || right || enter) && row == ROW_UPDATE) {
         update_remind_set(!update_remind());
+    } else if ((left || right || enter) && row == ROW_COLORS) {
+        custom_color_turn(left ? -1 : 1);
+    } else if (enter && row == ROW_CHECK) {
+        if (news_shown()) {
+            update_now(1);
+        } else {
+            update_ask();
+        }
     } else if (enter && row == ROW_DONE) {
         close_menu();
     } else if (enter && row == ROW_EXIT) {

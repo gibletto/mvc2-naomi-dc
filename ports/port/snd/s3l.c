@@ -342,6 +342,44 @@ static void s3l_volume(int port, int vol)
     }
 }
 
+/* the recorded songs' names (snd.h's SND_MUSIC), by where they are in the ROM */
+static const struct {
+    uint32_t adr;
+    const char* name;
+} s3l_songs[] = {
+    { 0x012C2220, "S000" }, { 0x0140C0E0, "S010" }, { 0x015FA9E0, "S020" }, { 0x0172E9A0, "S030" },
+    { 0x018AC260, "S040" }, { 0x019D5F20, "S050" }, { 0x01AB4360, "S060" }, { 0x01C22220, "S070" },
+    { 0x01D23C20, "S080" }, { 0x01DAF260, "S090" }, { 0x01E3F9A0, "S0A0" }, { 0x01ECB1A0, "CAPL" },
+    { 0x01EE38E0, "OPEN" }, { 0x01FA02E0, "STAF" },
+};
+
+static void s3l_music_level(int vol)
+{
+    if (snd_music != NULL) {
+        snd_music->level(MUSIC_STREAM, ((vol < 0 ? 127 : vol & 127) - 127) * 7 - MUSIC_DOWN);
+    }
+}
+
+static void s3l_music_stop(void)
+{
+    if (snd_music != NULL) {
+        snd_music->stop(MUSIC_STREAM);
+    }
+}
+
+/* 1 with the player's own song started in place of the one at adr */
+static int s3l_music(uint32_t adr)
+{
+    int i;
+
+    for (i = 0; snd_music != NULL && i < (int)(sizeof s3l_songs / sizeof s3l_songs[0]); i++) {
+        if (s3l_songs[i].adr == adr) {
+            return snd_music->start(MUSIC_STREAM, s3l_songs[i].name);
+        }
+    }
+    return 0;
+}
+
 /* a port set to a stream: what it played stops, at the stream's own volume */
 static int s3l_set(int port, uint32_t adr, int loop, int chs)
 {
@@ -361,6 +399,7 @@ static int s3l_set(int port, uint32_t adr, int loop, int chs)
         return 0;
     }
     s3l_heard[port] = *w;
+    s3l_music_stop();
     return chs == 2 ? s3l_set_stereo(port, adr, loop) : s3l_set_mono(port, adr, loop);
 }
 
@@ -382,6 +421,7 @@ int s3lSetVolume(int port, int vol)
     s3l_want[port].vol = vol;
     if (!board_resim) {
         s3l_heard[port].vol = vol;
+        s3l_music_level(vol);
         s3l_volume(port, vol);
     }
     return 0;
@@ -612,6 +652,13 @@ static void s3l_start(int port)
 
     SND_CALL();
     p = &s3l_port[port];
+    if (s3l_music(p->start - S3L_HEAD)) {
+        if (p->state >= 0) {
+            nlsndStreamStop(p->stream);
+        }
+        p->state = S3L_STOP;
+        return;
+    }
     p->state = 0;
     p->read = p->start;
     p->base = 0;
@@ -623,9 +670,21 @@ static void s3l_stop(int port)
     S3LPORT* p;
 
     SND_CALL();
+    s3l_music_stop();
     p = &s3l_port[port];
     p->state = S3L_STOP;
     nlsndStreamStop(p->stream);
+}
+
+void s3l_music_again(void)
+{
+    int i;
+
+    for (i = 0; i < S3L_PORTS; i++) {
+        if (s3l_heard[i].on) {
+            s3l_start(i);
+        }
+    }
 }
 
 int s3lStartPort(int port)
@@ -671,6 +730,7 @@ void s3l_settle(void)
         S3LWANT* w = &s3l_want[i];
         S3LWANT* h = &s3l_heard[i];
         if (h->sets != w->sets || h->adr != w->adr || h->loop != w->loop || h->chs != w->chs) {
+            s3l_music_stop();
             if (w->chs == 2) {
                 s3l_set_stereo(i, w->adr, w->loop);
             } else if (w->chs == 1) {
@@ -693,6 +753,7 @@ void s3l_settle(void)
             h->on = w->on;
         }
         if (w->vol >= 0 && h->vol != w->vol) {
+            s3l_music_level(w->vol);
             s3l_volume(i, w->vol);
             h->vol = w->vol;
         }

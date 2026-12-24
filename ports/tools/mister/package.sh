@@ -20,6 +20,9 @@ cp "$port/NOTICE.md" "$s/games/mvc2/licenses/NOTICE.md"
 cp "$port/port/ext/gekkonet/LICENSE" "$s/games/mvc2/licenses/GekkoNet.txt"         # netplay's libraries
 cp "$port/port/ext/gekkonet/thirdparty/zpp/LICENSE" "$s/games/mvc2/licenses/zpp_bits.txt"
 cp "$port/port/ext/monocypher/LICENCE.md" "$s/games/mvc2/licenses/Monocypher.txt"
+cp "$port/port/ext/vorbis/COPYING" "$s/games/mvc2/licenses/libvorbis.txt"          # the player's own songs
+cp "$port/port/ext/vorbis/COPYING.ogg" "$s/games/mvc2/licenses/libogg.txt"
+mkdir "$s/games/mvc2/music" && cp "$port/port/dist/music.txt" "$s/games/mvc2/music/README.txt"
 cp "$port/tools/mister/agpl/LICENSE" "$port/tools/mister/agpl/NOTICE.md" "$s/games/mvc2/licenses/MiSTer_MVC2/"
 cp "$port/tools/mister/agpl/wrapper/"* "$port/tools/mister/build-hps.sh" "$s/games/mvc2/licenses/MiSTer_MVC2/source/"
 cp "$port/tools/mister/mvc2_setup.sh" "$port/tools/mister/mvc2_update.sh" "$s/Scripts/"

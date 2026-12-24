@@ -149,13 +149,15 @@ static void sum_check(const void* src) {
     }
 }
 
-/* the USA disc is told by its program's size and a few of the files it reads first */
+/* the USA disc is told by its program's size and a few of the files it reads first. The select screen's song can be any
+   size: many change it for their own */
+#define ANY_SIZE (-1)
 static const struct {
     const char* name;
     long size;
 } disc_files[] = {
     { "1ST_READ.BIN", 1809817 }, { "AICADRV.BIN", 59264 },   { "FONT.BIN", 73792 },     { "SELTEX.BIN", 1591990 },
-    { "PL00_DAT.BIN", 557408 },  { "PL3A_DAT.BIN", 464448 }, { "STG00POL.BIN", 173976 }, { "ADX_SELC.BIN", 417792 },
+    { "PL00_DAT.BIN", 557408 },  { "PL3A_DAT.BIN", 464448 }, { "STG00POL.BIN", 173976 }, { "ADX_SELC.BIN", ANY_SIZE },
 };
 
 /* the first of those files that is missing from dir or the wrong size, or NULL when all are there, or when
@@ -172,7 +174,7 @@ const char* dc_disc_missing(const char* dir) {
     if (dc_image_mounted()) {
         for (i = 0; i < sizeof disc_files / sizeof disc_files[0]; i++) {
             uint32_t lba, bytes;
-            if (!dc_image_file(disc_files[i].name, &lba, &bytes) || (long)bytes != disc_files[i].size) {
+            if (!dc_image_file(disc_files[i].name, &lba, &bytes) || (disc_files[i].size != ANY_SIZE && (long)bytes != disc_files[i].size)) {
                 return disc_files[i].name;
             }
         }
@@ -180,7 +182,7 @@ const char* dc_disc_missing(const char* dir) {
     }
     for (i = 0; i < sizeof disc_files / sizeof disc_files[0]; i++) {
         snprintf(path, sizeof path, "%s/%s", dir, disc_files[i].name);
-        if (stat(path, &st) != 0 || st.st_size != disc_files[i].size) {
+        if (stat(path, &st) != 0 || (disc_files[i].size != ANY_SIZE && st.st_size != disc_files[i].size)) {
             return disc_files[i].name;
         }
     }

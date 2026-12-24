@@ -33,6 +33,8 @@ one in place slows down every load (it's still read in place if `disc` isn't wri
 image. A CHD made with zstd (`chdman createcd -c cdzs,cdfl`) unpacks fastest.
 
 Sound: the game's own sound driver runs on an emulated ARM7 and DSP, and the port decodes the Dreamcast's ADX music.
+`port/sdl/music.c` plays the player's own songs in place of either (PC and MiSTer).
+Colours: `port/sdl/custom_color.c` puts the player's own colours on the fighters as they're drawn (PC and MiSTer).
 `MVC2_SOUND=0` turns sound off and `MVC2_WAV=file` records it. The 3DS skips the DSP; `MVC2_REVERB=1` adds a cheap
 reverb instead.
 
@@ -184,6 +186,7 @@ controllers SDL doesn't know.
 | F2                                    | the arcade's test menu (arcade only)                              |
 | 9                                     | the arcade's service button                                       |
 | F3                                    | frame times and frame rate                                        |
+| F4                                    | custom colours: everyone's, only yours, or none                   |
 | F9                                    | switch to the other version                                       |
 | F10                                   | scaling: `aspect` (4:3), `integer` (whole multiples) or `stretch` |
 | F11, Alt+Enter                        | full screen, `desktop` or `exclusive` (set in F1's FULL SCREEN)   |
@@ -193,15 +196,16 @@ The F1 menu has five tabs; Tab or a shoulder button changes the tab, and Shift+T
 CONTROLS, Enter sets that control and then each one below it from the keys or buttons you press in turn (F2 or holding
 Back skips one, Escape or holding Start finishes), Delete puts its default back, and Escape closes the menu. SETTINGS
 has the menus' language, English or Japanese (F5, Y on a pad or the label at the top right change it too), UNLOCK ALL,
-REGION, the test menu, a restart and the update reminder. DISPLAY has the renderer, the picture, full screen, and the
-game's speed, vsync and VRR, all taking effect at once. SOUND has the volume, the output and its mode. NETPLAY has the online lobby, and
-hosting or joining with a code.
+REGION, the test menu, a restart and the update reminder. DISPLAY has the renderer, the picture, PALETTES, full
+screen, and the game's speed, vsync and VRR, all taking effect at once. SOUND has the volume, the output, its mode and
+your own songs (Ogg files in `music`, see PLAYING.md). NETPLAY has the online lobby, and hosting or joining with a
+code.
 `mvc2.cfg` keeps the controls, one per line (`p1 b1 = key:A, pad:x`), plus the settings, the scaling and the window
 size.
 
-Once a day the game checks GitHub for a newer release. When there is one, it offers to update itself at the start,
-and F1 shows it too; the release is checked against its signature before it's installed. `update_check = off` turns
-the check off (PLAYING.md's Updates has the rest).
+Each time it starts, the game checks GitHub for a newer release. When there is one, it offers to update itself, and F1
+shows it too (CHECK NOW in SETTINGS looks again). The release is checked against its signature before it's installed.
+`update_check = off` turns the check at the start off (PLAYING.md's Updates has the rest).
 
 F2 opens the arcade's test menu: game data and settings (difficulty, damage, timer, continue, game speed and so on),
 plus free play. Arrows choose, Enter sets, Escape goes back. SAVE & EXIT writes `eeprom.bin` (and `freeplay = on`

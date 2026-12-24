@@ -13,7 +13,7 @@
 #include "nl_port.h"
 #include "prof.h"
 
-extern int board_resim;     /* naomi_board.c: a frame run again (rollback) */
+extern int board_resim, board_resim_draws;  /* naomi_board.c: a frame run again (rollback), and the last of them */
 
 #if defined(__PSP__)
 #define big_copy psp_copy       /* by DMA */
@@ -1123,6 +1123,7 @@ static uint16_t pal_work[1024];
 static uint16_t pal_made[1024];
 static int pal_made_mode = -1;
 int nl_palette_direct;
+void (*nl_palette_show)(uint16_t* lines);
 
 void nl_palette_state(void (*add)(void* p, size_t n, const char* name)) {
     add(pal_work, sizeof pal_work, "palette");
@@ -1173,14 +1174,22 @@ static uint32_t argb(uint16_t c) {
 }
 
 void nlLoadCorePaletteData(void) {
+    static uint16_t changed[1024];
+    const uint16_t* pal = pal_work;
     int i;
-    if (pal_made_mode == rd_palette_mode && memcmp(pal_made, pal_work, sizeof pal_work) == 0) {
+    /* not for a frame run again that isn't shown */
+    if (nl_palette_show != NULL && rd_palette_mode == 2 && (!board_resim || board_resim_draws)) {
+        memcpy(changed, pal_work, sizeof changed);
+        nl_palette_show(changed);
+        pal = changed;
+    }
+    if (pal_made_mode == rd_palette_mode && memcmp(pal_made, pal, sizeof pal_made) == 0) {
         return;
     }
     for (i = 0; i < 1024; i++) {
-        rd_palette[i] = argb(pal_work[i]);
+        rd_palette[i] = argb(pal[i]);
     }
-    memcpy(pal_made, pal_work, sizeof pal_work);
+    memcpy(pal_made, pal, sizeof pal_made);
     pal_made_mode = rd_palette_mode;
     rd_palette_serial++;
 }

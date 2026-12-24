@@ -42,5 +42,9 @@ in their files there; the Windows release carries both in `licenses`. `port/ext/
 [Monocypher](https://monocypher.org) 4.0.3 (CC0 or BSD-2-Clause, Loup Vaillant and others), netplay's encryption;
 its license is in `LICENCE.md` there and in the Windows release's `licenses`.
 
+`port/ext/vorbis` is the decoder of [libogg and libvorbis](https://xiph.org/vorbis/) (BSD-3-Clause, Xiph.Org
+Foundation), for the player's own songs. Their licenses are `COPYING.ogg` and `COPYING` there, and in the releases'
+`licenses`.
+
 Marvel vs. Capcom 2 and Capcom are trademarks of Capcom; Marvel characters are trademarks of Marvel. This
 project is not affiliated with or endorsed by Capcom, Marvel or Sega.

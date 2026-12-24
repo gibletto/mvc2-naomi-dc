@@ -32,6 +32,8 @@
 #include "menu_look.h"
 #include "menu_words.h"
 #include "update_check.h"
+#include "custom_color.h"
+#include "pad_fix.h"
 #include "test_mode.h"
 #include "hunt.h"
 #ifdef MVC2_NETPLAY
@@ -1502,6 +1504,10 @@ static int window_key(const SDL_Event* e) {
         times_start = 0;
         return 1;
     }
+    if (key_sym(e) == SDLK_F4 && !key_alt(e)) {
+        custom_color_turn(1);
+        return 1;
+    }
     if (key_sym(e) == SDLK_F10) {
         scaling = (scaling + 1) % 3, scale_given = 1;
         set_scaling();
@@ -1914,6 +1920,11 @@ int main(int argc, char** argv) {
     }
     host_divzero_install();
     SDL_SetLogOutputFunction(sdl_said, NULL);
+#ifdef _WIN32
+    if (!test_run) {
+        pad_fix();
+    }
+#endif
 #ifdef MVC2_SDL3
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | (test_run ? 0 : SDL_INIT_GAMEPAD))) {
 #else
@@ -1954,6 +1965,7 @@ int main(int argc, char** argv) {
     rd_begin_frame();
     state_test_on();
     update_tidy();
+    custom_color_start();
     update_start();
 #ifdef MVC2_NETPLAY
     if (!net_connect(window, net_ui)) {
@@ -2161,6 +2173,7 @@ int main(int argc, char** argv) {
             }
             waited = (double)SDL_GetPerformanceCounter();
             shown = net_frame(&input, test_run);
+            custom_color_net();
             if (shown) {
                 sdl_audio_frame();
             } else {

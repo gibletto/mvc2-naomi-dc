@@ -1,0 +1,23 @@
+Your own songs go in here.
+
+Use Ogg Vorbis files (.ogg) named after the song they replace:
+
+  SELC  character select        CONT  continue
+  S000  airship                 HERE  here comes a new challenger
+  S010  desert                  OVER  game over
+  S020  factory                 RANK  ranking
+  S030  carnival                WINS  after you win
+  S040  bridge (swamp)          OPEN  intro
+  S050  cave                    STAF  credits
+  S060  clock tower             CAPL  Capcom logo
+  S070  ice boat (raft)         S0B0  training (Dreamcast version)
+  S080, S090, S0A0  the boss    MENU  main menu (Dreamcast version)
+
+So SELC.ogg plays at character select. You don't need them all: the rest stay as they are.
+
+- They work in both the arcade and Dreamcast versions.
+- Song packs for the Steam collection work as they are. Copy their .sngw files here.
+- A song repeats from the start when it ends. To repeat only part of it, set the LoopStart and LoopEnd tags,
+  counted in samples. LOOPSTART and LOOPLENGTH work too.
+- Restart the game after adding songs. F1 > SOUND turns them on or off and sets their volume.
+- Online, only you hear them. If you stream, remember that sites can mute songs you don't have the rights to.

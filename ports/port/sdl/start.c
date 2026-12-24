@@ -27,6 +27,9 @@
 #ifdef MVC2_NETPLAY
 #include "net_play.h"
 #endif
+#ifdef MVC2_MUSIC
+#include "music.h"
+#endif
 
 #define CONFIG "mvc2.cfg"
 
@@ -598,6 +601,14 @@ const char* game_title(void) {
 }
 
 int start_game(void) {
+#ifdef MVC2_MUSIC
+    {
+        /* a test run plays the game's own songs, unless told where others are */
+        static char dir[1100];
+        const char* own = getenv("MVC2_MUSIC");
+        music_open(own != NULL ? own : getenv("MVC2_FRAMES") == NULL ? beside_exe("music", dir, sizeof dir) : "");
+    }
+#endif
     const char* unlock = getenv("MVC2_UNLOCK");
 #ifdef MVC2_NETPLAY
     if (own_mode >= 0 && !net_play()) {

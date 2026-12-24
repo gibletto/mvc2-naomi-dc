@@ -1,6 +1,7 @@
 /*
  * fight.c  The fight's state copied from the running program's works, for the OSC output (port/sdl/osc.c) and
- * netplay's auto delay (port/net/net_play.c) and finished games (port/net/net_report.c).
+ * netplay's auto delay (port/net/net_play.c) and finished games (port/net/net_report.c), and players' own colours
+ * (port/sdl/custom_color.c).
  * Built into each game program with its own headers. It only reads, and keeps no data of its own (the program's
  * data is the saved state). Written for this port.
  */
@@ -61,6 +62,18 @@ void host_fight( HOST_FIGHT *f )
 	f->scene = scene() ;
 	/* a fight's works are set once play_start has run (the game's r_no_4 2) */
 	f->fight = f->scene == HOST_SCENE_DEMO || ( f->scene == HOST_SCENE_FIGHT && SystemWork.r_no_4 >= 2 ) ;
+	for( i = 0 ; i < 6 ; i ++ ){
+		const PLAYER_WORK *w = &pl_work[i] ;
+		HOST_FIGHTER *p = &f->team[i & 1].pl[i >> 1] ;
+
+		p->pl_type = w->pl_type ;
+		p->load_type = w->load_type ;
+		p->load_color = w->load_color ;
+		p->pl_color = w->pl_color ;
+		p->body_rows = w->col_cnt ;
+		p->colors = ( const Uint16 * )w->col_adrs ;
+		f->team[i & 1].cpu = pl_work[i & 1].cpu_flag != 0 ;
+	}
 	if( !f->fight ) return ;
 	for( i = 0 ; i < 6 ; i ++ ){
 		const PLAYER_WORK *w = &pl_work[i] ;
@@ -68,7 +81,6 @@ void host_fight( HOST_FIGHT *f )
 
 		p->vital = w->vital_new ;
 		p->vital_red = w->vital_red ;
-		p->pl_type = w->pl_type ;
 		p->team_no = w->team_no ;
 		p->assist = w->pl_personal ;
 		p->be_flag = w->be_flag != 0 ;
@@ -80,7 +92,6 @@ void host_fight( HOST_FIGHT *f )
 		t->gauge = vs_sys_work.gauge[i] ;
 		t->gauge_level = vs_sys_work.gauge_level[i] ;
 		t->combo = vs_sys_work.combo_total[i] ;
-		t->cpu = pl_work[i].cpu_flag != 0 ;
 		t->win_cnt = pl_work[i].win_cnt ;
 		t->hyper_cnt = vs_sys_work.hyper_chain_cnt[i] ;
 		t->team_hyper = vs_sys_work.team_hyper_flag >> i & 1 ;

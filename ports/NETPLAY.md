@@ -238,6 +238,8 @@ machine, and the Dreamcast's disc reads finish in the frame they're asked for.
 - Each run makes new X25519 keys. Every packet after the start is sealed with XChaCha20-Poly1305. Forged, damaged or
   repeated packets are dropped.
 - No answer to a stranger is bigger than the question, and answers are rate-limited.
+- Custom colours are sent as plain colour values, never as the PNG. Each side checks what comes: the exact size and a
+  real fighter. They only change what's drawn, not the game. `custom_colors = off` or `mine` hides the other player's.
 - If the two games ever differ, the match ends and says so. Long gaps in the other side's input are counted and shown
   at the end. In rollback, so are the times the other side's new inputs come 3 frames or more apart, which a lag
   switch makes: the log has them all, and the end shows them from 10 on (a network makes a few a match).

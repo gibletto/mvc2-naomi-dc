@@ -773,7 +773,7 @@ int pause_act(int, int)
 // The arcade's settings, as its test menu keeps them, on two pages of their own: each saved as the test menu's SAVE &
 // EXIT saves it. The game takes most of them at its start, so those have a "*" and the pages have a restart; free
 // play changes at once. Off in netplay (both sides play the host's), a replay or the test menu. Volume (mvc2.cfg's
-// volume=, at once) and crop (crop=, lines cut at the top and the bottom for HDMI) can change any time, unlock
+// volume=, at once) and crop (crop=, lines cut at the top and the bottom for HDMI) can change any time, and so can palettes (custom_colors=: whose colours are shown); unlock
 // (unlock=all: every character and stage at the select) is there in both versions, and the region (region=, the
 // board's country) in the arcade's.
 struct SetLine { const char *name; int max; const char *const *words; int plus; bool restart; };
@@ -783,6 +783,8 @@ const char *const kSpeeds[] = { "Free", "Normal", "Turbo" };
 const char *const kSounds[] = { "Mono", "Stereo" };
 const char *const kDemo[] = { "Full", "Half" };
 const char *const kRegions[] = { "Japan", "USA", "Export", "Korea", "Australia" };
+const char *const kPalettes[] = { "All", "Mine", "Off" };
+enum { PALETTES = 3 };
 const SetLine kSetLines[MVC2_SET_REGION + 1] = {
 	{ "Difficulty", 7, nullptr, 1, true },
 	{ "Damage", 3, nullptr, 1, true },
@@ -802,9 +804,9 @@ const SetLine kSetLines[MVC2_SET_REGION + 1] = {
 enum { SET_GAP = -1, SET_OTHER = -3 };	// -2 is MENU_ROW_BACK
 const int kSetPage1[] = { MVC2_SET_DIFFICULTY, MVC2_SET_DAMAGE, MVC2_SET_TIMER, MVC2_SET_SPEED, SET_GAP,
 	MVC2_SET_FREEPLAY, MVC2_SET_CONTINUE, MVC2_SET_JOIN, MVC2_SET_EVENT, MVC2_SET_REGION, SET_GAP, SET_OTHER };
-const int kSetPage2[] = { MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_VOLUME, SET_GAP, MVC2_SET_UNLOCK, MVC2_SET_CROP,
-	SET_GAP, MVC2_SET_TEST, MVC2_SET_DEFAULTS, SET_GAP, SET_OTHER };
-const int kSetPageDC[] = { MVC2_SET_VOLUME, MVC2_SET_UNLOCK, MVC2_SET_CROP };
+const int kSetPage2[] = { MVC2_SET_SOUND, MVC2_SET_DEMO, MVC2_SET_VOLUME, SET_GAP, MVC2_SET_PALETTES,
+	MVC2_SET_UNLOCK, MVC2_SET_CROP, MVC2_SET_TEST, MVC2_SET_DEFAULTS, SET_GAP, SET_OTHER };
+const int kSetPageDC[] = { MVC2_SET_VOLUME, MVC2_SET_PALETTES, MVC2_SET_UNLOCK, MVC2_SET_CROP };
 
 uint32_t g_set_serial;
 int g_set_pending = -1, g_set_pending_value;
@@ -840,9 +842,11 @@ void set_line(char *line, int which, uint32_t st)
 	bool restart = which == MVC2_SET_CROP || (which <= MVC2_SET_REGION && kSetLines[which].restart);
 	if (which == MVC2_SET_VOLUME) snprintf(name, sizeof(name), "Volume");
 	else if (which == MVC2_SET_CROP) snprintf(name, sizeof(name), "Crop*");
+	else if (which == MVC2_SET_PALETTES) snprintf(name, sizeof(name), "Palettes");
 	else snprintf(name, sizeof(name), "%s%s", kSetLines[which].name, restart ? "*" : "");
 	if (which == MVC2_SET_VOLUME) snprintf(w, sizeof(w), v ? "%d" : "Off", v);
 	else if (which == MVC2_SET_CROP) snprintf(w, sizeof(w), v ? "%d lines" : "Off", v);
+	else if (which == MVC2_SET_PALETTES) snprintf(w, sizeof(w), "%s", v >= 0 && v < PALETTES ? kPalettes[v] : "?");
 	else if (kSetLines[which].words)
 		snprintf(w, sizeof(w), "%s", v >= 0 && v <= kSetLines[which].max ? kSetLines[which].words[v] : "?");
 	else snprintf(w, sizeof(w), "%d", v + kSetLines[which].plus);
@@ -904,11 +908,12 @@ int set_rows(char (*line)[32], int max, menu_page_t *page)
 		if (which == MVC2_SET_UNLOCK && !(st & MVC2_SETS_UNLOCK)) continue;
 		if (which == MVC2_SET_REGION && !(st & MVC2_SETS_REGION)) continue;
 		if (which == MVC2_SET_TEST && !(st & MVC2_SETS_TESTMENU)) continue;
+		if (which == MVC2_SET_PALETTES && !(st & MVC2_SETS_PALETTES)) continue;
 		if (which == MVC2_SET_TEST) strcpy(line[n], " Test menu");
 		else if (which == MVC2_SET_DEFAULTS) strcpy(line[n], " Default settings");
 		else set_line(line[n], which, st);
-		// volume and crop only change how the game is shown and heard
-		if (which == MVC2_SET_VOLUME || which == MVC2_SET_CROP) can = true;
+		// volume, palettes and crop only change how the game is shown and heard
+		if (which == MVC2_SET_VOLUME || which == MVC2_SET_PALETTES || which == MVC2_SET_CROP) can = true;
 		if (can) page->pick |= 1u << n;
 		else page->dim |= 1u << n;
 		g_set_row[n++] = which;
@@ -964,6 +969,11 @@ int set_act(int row, int key)
 		int v = set_value(which);
 		v = key == MENU_KEY_LEFT ? (v == 0 ? 120 : (v - 1) / 8 * 8) : (v >= 120 ? 0 : v / 8 * 8 + 8);
 		set_ask(which, v);
+	}
+	else if (which == MVC2_SET_PALETTES)
+	{
+		int v = set_value(which);
+		set_ask(which, key == MENU_KEY_LEFT ? (v + PALETTES - 1) % PALETTES : (v + 1) % PALETTES);
 	}
 	else if (which == MVC2_SET_DEFAULTS) set_ask(MVC2_SET_DEFAULTS, 0);
 	else if (which == MVC2_SET_TEST)

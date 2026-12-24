@@ -55,6 +55,24 @@ void snd_set_extra_mixer(SND_EXTRA_MIXER fn);
 void snd_set_late_mixer(SND_MIXER fn);
 #endif
 
+/* the player's own songs (port/sdl/music.c), where the port has them: a song is asked for each time the game starts one,
+   and the game's own left out when start gives 1. The level is in tenths of a decibel, 0 the file's own */
+enum { MUSIC_STREAM, MUSIC_SEQ };           /* who asks: the recorded songs' player, or the sequenced ones' */
+typedef struct {
+    int (*start)(int who, const char* name);
+    void (*stop)(int who);
+    void (*level)(int who, int tenths);
+    void (*fade)(int who, double decibels);  /* down by that many a second */
+    void (*pause)(int yes);
+    void (*mix)(int16_t* buf, int n);       /* on the game's thread, after snd_set_mixer's */
+} SND_MUSIC;
+#define MUSIC_DOWN 115                      /* a song as loud on the arcade as its own: the discs' files compared */
+extern const SND_MUSIC* snd_music;          /* NULL with none */
+void snd_set_music(const SND_MUSIC* music);
+void snd_music_again(void);                 /* the song playing started again, theirs or the game's as it is now */
+void snd_set_music_again(void (*fn)(void)); /* the mixer's part of it */
+void s3l_music_again(void);
+
 uint8_t* snd_sh4_ptr(uint32_t sh4_addr);
 void snd_sh4_written(uint32_t sh4_addr, uint32_t size);     /* after a write through snd_sh4_ptr */
 

@@ -43,9 +43,9 @@ tells you what and where. Put it there and press Enter.
     control back to its default.
   - SETTINGS: the menus' language, UNLOCK ALL, REGION, the test menu, a restart and REMIND ME (UNLOCK ALL and REGION wait for
     a restart, so they have a `*`).
-  - DISPLAY: the renderer, picture, sprites, HUD and full screen, and the game's speed (RATE), VSYNC and VRR, all
-    working right away.
-  - SOUND: the volume, where the sound goes and, on Windows, its mode.
+  - DISPLAY: the renderer, picture, sprites, HUD, PALETTES (custom colours) and full screen, and the game's speed
+    (RATE), VSYNC and VRR, all working right away.
+  - SOUND: the volume, where the sound goes, your own songs and, on Windows, the output's mode.
   - NETPLAY: see Netplay below.
 - **F5** in the menu, or Y on a pad: English or Japanese menus (日本語 / English). The label at the top right does the
   same. The menus start in your computer's language; `menu_language` in `mvc2.cfg` keeps your choice (`en`, `ja` or
@@ -54,6 +54,7 @@ tells you what and where. Put it there and press Enter.
   choose, Enter sets, Escape goes back. SAVE & EXIT keeps them for the next game.
 - **F3:** frame times. In a netplay match it changes what shows at the top instead: nothing, names, names and ping, or
   all.
+- **F4:** custom colours: everyone's, only yours, or none. See [Custom colours](#custom-colours).
 - **P** or **Pause:** pause, and again to carry on. P only works if no control uses it. Not in netplay.
 - **F9:** switch between the arcade and the Dreamcast.
 - **F10:** scaling (aspect, integer, stretch). **F11** or **Alt+Enter:** full screen.
@@ -160,6 +161,8 @@ The timer, gauges, words and menus:
   (`audio_exclusive = on`) takes it for the game alone, for the least delay. See [As the arcade](#as-the-arcade).
 - **Volume:** F1's VOLUME, or `volume`, from 0 (off) to 100 (the default). In exclusive mode some sound cards
   ignore Windows' volume, so turn the game down here.
+- **Your own songs:** F1's YOUR SONGS (`music = off` turns them off) and SONG VOLUME (`music_volume`, 0 to 200, 100
+  by default). See [Your own songs](#your-own-songs).
 
 ### Unlock
 
@@ -355,8 +358,7 @@ no latency on top of the board's own, but makes each frame wait for the other si
 
 ## Updates
 
-On PC and Linux, the game checks GitHub once a day for a newer release. If there is one, it asks when the game
-starts: UPDATE NOW, LATER, or DON'T REMIND ME. F1 also shows it at the top right on every tab, with UPDATE NOW,
+On PC and Linux, the game checks GitHub for a newer release each time it starts. If there is one, it asks: UPDATE NOW, LATER, or DON'T REMIND ME. F1 also shows it at the top right on every tab, with UPDATE NOW,
 whatever you picked. Press up from a tab's top row to reach it, or click it.
 
 UPDATE NOW downloads the release, checks its signature, installs it over this copy, and restarts the game. Your
@@ -367,17 +369,49 @@ install.
 The game can't update itself in a folder it can't write to, or on Linux when it isn't run from its AppImage. Then
 UPDATE NOW offers the releases page instead.
 
+- F1's CHECK NOW, under SETTINGS, looks for a newer release straight away.
 - F1's REMIND ME (or `update_remind = off` in `mvc2.cfg`) turns off the question at the start. F1 still shows a new
   release.
 - Release candidates (versions ending in `-rc1` and so on) aren't offered. They're on the releases page.
-- `update_check = off` stops the daily check altogether. The check asks GitHub over HTTPS, so GitHub sees your IP
-  address, as with any web page. Its answer is kept in `update_check.txt` beside the executable. On Linux it uses the
-  system's libcurl (`libcurl.so.4`); without it there's no check.
+- `update_check = off` stops the check at the start. CHECK NOW still works. A check asks GitHub over HTTPS, so
+  GitHub sees your IP address, as with any web page. On Linux it uses the system's libcurl (`libcurl.so.4`); without it there's no check.
 
 ## Sound
 
 The game's own sound driver runs on an emulated ARM7 and DSP, and the port decodes the Dreamcast's ADX music.
 `MVC2_SOUND=0` turns sound off and `MVC2_WAV=file` records it.
+
+### Your own songs
+
+Put Ogg Vorbis files in the `music` folder next to the executable, named after the song they replace: `SELC.ogg` is
+the character select, `S010.ogg` the desert. `music/README.txt` has every name. They play in both versions. Songs you
+have no file for stay the game's own, and packs made for the Steam collection (`.sngw`) work as they are.
+
+A song starts again from the top when it ends. The tags `LoopStart` and `LoopEnd` (or `LOOPSTART` and `LOOPLENGTH`),
+counted in samples, make it repeat just that part. Restart the game after adding songs.
+
+Online, only you hear them. If a file can't be played, the log names it and you hear the game's own song.
+
+## Custom colours
+
+You can give the fighters your own colours on Windows, Linux and the MiSTer, in both versions.
+
+1. Find or make a PNG of the fighter in the colours you want. It has to be an indexed PNG, which carries its own list
+   of colours. PalMod saves these, and so do most galleries. Save the original picture, not a screenshot or a preview.
+2. Put it in a folder named `palettes`, next to the executable.
+3. Name it after the fighter and the button you pick them with: `ryu-hp.png`. The buttons are `lp`, `lk`, `hp`, `hk`,
+   `a1` and `a2`. Plain `ryu.png` is used for every button that has no file of its own.
+
+Names like gief, doom, bison and gouki work too. The first 16 colours are the fighter's body. If the file has more,
+the next ones are the fighter's other rows, in the game's order: Cyclops's jacket, Captain America's shield. You can
+add or change files while the game runs. They're read when the versus screen comes up.
+
+In a netplay match, you and the other player see each other's colours. There's nothing to download: the game sends the
+colours, never the file. F4, or F1's PALETTES (`custom_colors` in `mvc2.cfg`), chooses between everyone's colours
+(`all`), only yours (`mine`), or none (`off`). With none, yours aren't sent either.
+
+If both players would look the same, player 2 keeps the game's own colours. The character select always shows the
+game's own pictures. If a file isn't used, `mvc2.log` says why.
 
 ## Saves
 

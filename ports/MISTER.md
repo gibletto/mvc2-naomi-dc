@@ -117,18 +117,36 @@ The game adds these lines at the end of the OSD page:
 
 - **Pause** freezes the game, with PAUSED on screen and the sound off, until you pick **Resume** (same line) or
   press the Pause button. Works in either version, but not in netplay or while a replay plays.
-- **Game settings** has the arcade test menu's settings on two pages. Page 1: difficulty, damage, timer speed and
-  game speed, then free play, continue, join-in, event and **Region** (the board's country, `region` in `mvc2.cfg`;
-  see PLAYING.md). Page 2: sound, demo sound and **Volume** (0 to 100,
-  `volume` in `mvc2.cfg`), **Unlock all** (every character and stage at the select, `unlock = all`), **Crop** (see
-  above), **Test menu** (opens the arcade's test menu) and **Default settings**. Go between the pages with the line
-  above the footnote, or left and right on Back. They're saved the same way the test menu saves them. Free play and
-  the volume change straight away. The ones marked `*` take effect when the game starts: change one and it shows
-  "(new)", then pick **Restart to take the changes** (or wait for the next start). Settings you can't change right
-  now (netplay, a replay, the test menu) are greyed out. The Dreamcast version has its own Options instead, so its
-  page has just the volume, unlock all and crop. **Restart the game** starts just the game again, not the MiSTer.
+- **Game settings** has the arcade test menu's settings on two pages. Page 1: difficulty, damage, timer speed and game
+  speed, then free play, continue, join-in, event and **Region** (the board's country, `region` in `mvc2.cfg`; see
+  PLAYING.md). Page 2: sound, demo sound and **Volume** (0 to 100, `volume` in `mvc2.cfg`), **Palettes** (custom
+  colours, see below), **Unlock all** (every character and stage at the select, `unlock = all`), **Crop** (see above),
+  **Test menu** (opens the arcade's test menu) and **Default settings**. Go between the pages with the line above the
+  footnote, or left and right on Back. They're saved the same way the test menu saves them. Free play and the volume
+  change straight away, and so do the palettes. The ones marked `*` take effect when the game starts: change one and
+  it shows "(new)", then pick **Restart to take the changes** (or wait for the next start). Settings you can't change
+  right now (netplay, a replay, the test menu) are greyed out. The Dreamcast version has its own Options instead, so
+  its page has just the volume, palettes, unlock all and crop. **Restart the game** starts just the game again, not
+  the MiSTer.
 - **Restart the game** is also the last line of the page, a quick way to start over. In netplay it leaves the
   session first, like the Netplay page's Leave.
+
+## Your own songs
+
+Put Ogg Vorbis files in `games/mvc2/music`, named after the song they replace: `SELC.ogg` is the character select.
+The `README.txt` there has every name. `music = off` in `mvc2.cfg` turns them off, and `music_volume` (0 to 200) sets
+how loud they are.
+
+## Custom colours
+
+You can give the fighters your own colours, from indexed PNGs:
+
+1. Make a folder named `palettes` in `games/mvc2`.
+2. Put your PNGs in it, named after the fighter and the button you pick them with: `ryu-hp.png`, or `ryu.png` for
+   every button. PLAYING.md has the rest.
+
+In netplay, you and the other player see each other's colours. You don't need any files to see theirs. **Palettes** on
+the OSD's Game settings chooses between everyone's, only yours, or none.
 
 ## Speed and video sync
 

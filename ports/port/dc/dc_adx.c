@@ -45,7 +45,7 @@ struct _adx_talk {
     Sint32 stat;
     Sint32 pause;
     GDFS gd;
-    uint32_t size;
+    uint32_t size;              /* the file's, 0 when not known (3DS) */
     int ch;
     uint32_t rate;
     uint32_t total;             /* samples a channel */
@@ -62,6 +62,7 @@ struct _adx_talk {
     uint8_t buf[ADX_BUF];
     uint32_t buf_off, buf_len;  /* the file's bytes in buf */
     int head;                   /* the header still being read ahead (3DS) */
+    int theirs;                 /* the player's own song playing in its place (snd.h's SND_MUSIC) */
     char name[32];
 #ifdef ADX_READ_AHEAD
     uint8_t next[ADX_BUF];      /* the piece after buf's, read ahead on the reader (psp_reader.c, mister_reader.c) */
@@ -71,6 +72,7 @@ struct _adx_talk {
 };
 
 static struct _adx_talk player;
+static void ADXT_StartFname_body(ADXT adxt, char* fname);
 
 /* what the game asked of the player, in the rollback state. A frame run again asks it again: a start already heard
    isn't started again, and the player follows the rest at the next frame not run again (dc_adx_settle) */
@@ -374,6 +376,12 @@ static const uint8_t* bytes_at(ADXT p, uint32_t off, uint32_t n) {
 }
 
 static void close_files(ADXT p) {
+    if (p->theirs) {
+        p->theirs = 0;
+        if (snd_music != NULL) {
+            snd_music->stop(MUSIC_STREAM);
+        }
+    }
 #ifdef __3DS__
     ahead_stop();
 #endif
@@ -554,7 +562,7 @@ static void adx_mix(int16_t* buf, int n) {
     static int32_t g = 32768;
     ADXT p = &player;
     int i, c;
-    if (p->stat != ADXT_STAT_PLAYING || p->pause) {
+    if (p->stat != ADXT_STAT_PLAYING || p->pause || p->theirs) {
         return;
     }
 #ifdef __3DS__
@@ -657,6 +665,7 @@ static int adx_extra(int16_t* buf, int n) {
 /* the header: the format, the predictor's coefficients from the cutoff, the loop */
 static int parse_header(ADXT p, const uint8_t* h) {
     double z, a, b, c;
+    uint32_t most;
     if (be16(h) != 0x8000 || h[4] != 3 || h[5] != ADX_BLOCK || h[6] != 4 || h[7] < 1 || h[7] > 2) {
         return 0;
     }
@@ -664,6 +673,13 @@ static int parse_header(ADXT p, const uint8_t* h) {
     p->ch = h[7];
     p->rate = be32(h + 8);
     p->total = be32(h + 12);
+    if (p->rate < 4000 || p->rate > 96000) {
+        return 0;
+    }
+    /* no sample past the file's end, when its size is known */
+    most = p->size == 0 ? 0x7FFFFFFFu : p->size > p->data ? p->size - p->data : 0;
+    most = most / (ADX_BLOCK * (uint32_t)p->ch) * 32;
+    p->total = p->total < most ? p->total : most;
     z = cos(2.0 * M_PI * be16(h + 16) / p->rate);
     a = M_SQRT2 - z;
     b = M_SQRT2 - 1.0;
@@ -721,7 +737,14 @@ static int head_ready(ADXT p) {
 }
 #endif
 
+static void adx_again(void) {
+    if (want.on) {
+        ADXT_StartFname_body(&player, want.name);
+    }
+}
+
 void ADXT_Init(void) {
+    snd_set_music_again(adx_again);
 #ifdef __3DS__
     static int once;
     if (!once) {
@@ -788,11 +811,13 @@ void ADXT_Pause(ADXT adxt, Sint32 sw) {
         FILL_LOCK();
         adxt->pause = sw;
         FILL_UNLOCK();
+        if (snd_music != NULL) {
+            snd_music->pause(sw);
+        }
     }
 }
 
 /* the file opened and its header read with the player stopped, so with the sound thread off it */
-static void ADXT_StartFname_body(ADXT adxt, char* fname);
 void ADXT_StartFname(ADXT adxt, char* fname) {
     uint64_t t = fl_now();
     if (adxt == NULL) {
@@ -814,6 +839,7 @@ void ADXT_StartFname(ADXT adxt, char* fname) {
 }
 
 static void ADXT_StartFname_body(ADXT adxt, char* fname) {
+    Sint32 size;
     if (adxt == NULL) {
         return;
     }
@@ -822,7 +848,19 @@ static void ADXT_StartFname_body(ADXT adxt, char* fname) {
         return;
     }
     snprintf(adxt->name, sizeof adxt->name, "%s", fname);
+    if (snd_music != NULL && strncmp(fname, "ADX_", 4) == 0) {
+        char song[5];
+        snprintf(song, sizeof song, "%.4s", fname + 4);
+        snd_music->level(MUSIC_STREAM, adxt->vol);
+        if (snd_music->start(MUSIC_STREAM, song)) {
+            adxt->pause = 0;
+            adxt->theirs = 1;
+            adxt->stat = ADXT_STAT_PLAYING;
+            return;
+        }
+    }
     adxt->buf_off = adxt->buf_len = 0;
+    adxt->size = 0;
 #ifdef __3DS__
     /* with the music decoded on the sound thread, the header read there too: nothing waited for here */
     if (fill.thread && ahead_wanted() && ctr_stream_open(dc_gd_path(fname), ADX_BUF) &&
@@ -849,6 +887,9 @@ static void ADXT_StartFname_body(ADXT adxt, char* fname) {
 #endif
     if ((adxt->gd = dc_gd_open_host(fname)) == NULL) {
         return;
+    }
+    if (gdFsGetFileSize(adxt->gd, &size)) {
+        adxt->size = (uint32_t)size;
     }
     if (!open_header(adxt)) {
         host_log("adx: %s is not a 4-bit ADX file", fname);
@@ -897,6 +938,9 @@ void ADXT_SetOutVol(ADXT adxt, Sint32 vol) {
         FILL_LOCK();
         adxt->vol = vol;
         FILL_UNLOCK();
+        if (snd_music != NULL) {
+            snd_music->level(MUSIC_STREAM, vol);
+        }
     }
 }
 
@@ -925,5 +969,9 @@ void dc_adx_settle(void) {
         player.vol = want.vol;
         player.pause = want.pause;
         FILL_UNLOCK();
+        if (snd_music != NULL) {
+            snd_music->level(MUSIC_STREAM, want.vol);
+            snd_music->pause(want.pause);
+        }
     }
 }
