@@ -1270,7 +1270,7 @@ int main(int argc, char** argv) {
     rd_begin_frame();
     state_test_on();
 #ifdef MVC2_NETPLAY
-    if (!mister_net_start()) {
+    if (mister_net_start() <= 0) {
         return MISTER_NET_EXIT;
     }
 #endif

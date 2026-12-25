@@ -42,6 +42,8 @@ static int screens(void) {
 static char their_code[24];     /* a lobby's match: the other side's code, told once only, and its port */
 static int their_port;
 static int their_came;          /* 1 it's here, -1 it never will be */
+static int again;               /* the lobby gave another way to connect: from the start */
+static int starting;            /* in net_start */
 
 /* a lobby's match: this side's code told, and the host's way opened to the joiner's */
 static void meet(void) {
@@ -50,6 +52,10 @@ static void meet(void) {
         net_open_way(their_code);
     }
     their_came = got != 0 ? got : their_came;
+    if (lobby_meet_moved()) {
+        again = 1;
+        their_came = got < 0 ? got : 0;
+    }
     if (lobby_from == 0) {
         lobby_from = now();
     }
@@ -71,6 +77,9 @@ static int waiting(void) {
         meet();
         if (their_came < 0 && lobby_meet_host()) {
             net_said(lobby_note(), 1);
+            return 0;
+        }
+        if (again && starting) {
             return 0;
         }
         redraw |= !lobby_late && net_waited();
@@ -165,7 +174,67 @@ static void front_tell(const char* text) {
 
 static NET_FRONT front = { now, wait_ms, waiting, title, front_tell, hunt_keep, hunt_again, 1, 0, 0, net_set_rate };
 
+/* one try at the session: 1 it runs, 0 it's given up, -1 the TURN service failed and the lobby gives another way */
+static int try_connect(void) {
+    int ok;
+    their_came = again = 0;
+    if (lobby_meeting()) {
+        const char *relay, *ticket;
+        int way;
+        while ((way = lobby_meet_way(&relay, &ticket)) == 0) {
+            if (!waiting()) {
+                return 0;
+            }
+            SDL_Delay(5);
+        }
+        again = 0;
+        if (way < 0 || (way == 2 && !net_lane(relay, ticket))) {
+            net_said(lobby_note(), 1);
+            return 0;
+        }
+    }
+    if (lobby_meeting() && !lobby_meet_host()) {
+        /* the joiner has nothing to join till the host's code comes */
+        char to[32], *args[4] = { "", "--join", to, NULL };
+        int n = 3;
+        while (their_came == 0) {
+            if (!waiting()) {
+                return 0;
+            }
+            if (again) {
+                return -1;
+            }
+            SDL_Delay(5);
+        }
+        if (their_came < 0) {
+            net_said(lobby_note(), 1);
+            return 0;
+        }
+        /* a host with no code can still be found on this network */
+        if (strcmp(their_code, "NONE") == 0) {
+            snprintf(to, sizeof to, "lan:%d", their_port);
+        } else {
+            snprintf(to, sizeof to, "%s/%d", their_code, their_port);
+        }
+        net_args(&n, args);
+    }
+    starting = 1;
+    ok = net_start(&front);
+    starting = 0;
+    if (ok) {
+        return 1;
+    }
+    if (again || (net_way_lost() && lobby_meet_fall())) {
+        return -1;
+    }
+    if (net_way_lost()) {
+        net_said("Netplay: the relay didn't answer.", back_to_game);
+    }
+    return 0;
+}
+
 int net_connect(SDL_Window* window, int back) {
+    int r;
     win = window;
     back_to_game = back;
     redraw = 1;
@@ -183,50 +252,18 @@ int net_connect(SDL_Window* window, int back) {
 #endif
     front.fought = lobby_meeting() || getenv("MVC2_NET_REPORT") != NULL ? net_report_frame : NULL;   /* tests: in the log */
     net_report_begin();
-    their_came = 0;
-    if (lobby_meeting()) {
-        const char *relay, *ticket;
-        int way;
-        while ((way = lobby_meet_way(&relay, &ticket)) == 0) {
-            if (!waiting()) {
-                return 0;
-            }
-            SDL_Delay(5);
-        }
-        if (way < 0 || (way == 2 && !net_lane(relay, ticket))) {
-            net_said(lobby_note(), 1);
-            return 0;
+    while ((r = try_connect()) < 0) {
+        char* host[] = { "", "--host", NULL };
+        int two = 2;
+        net_close();
+        if (lobby_meet_host()) {
+            net_args(&two, host);       /* the joiner's place is set in try_connect */
         }
     }
-    if (lobby_meeting() && !lobby_meet_host()) {
-        /* the joiner has nothing to join till the host's code comes */
-        char to[32], *args[4] = { "", "--join", to, NULL };
-        int n = 3;
-        while (their_came == 0) {
-            if (!waiting()) {
-                return 0;
-            }
-            SDL_Delay(5);
-        }
-        if (their_came < 0) {
-            net_said(lobby_note(), 1);
-            return 0;
-        }
-        /* a host with no code can still be found on this network */
-        if (strcmp(their_code, "NONE") == 0) {
-            snprintf(to, sizeof to, "lan:%d", their_port);
-        } else {
-            snprintf(to, sizeof to, "%s/%d", their_code, their_port);
-        }
-        net_args(&n, args);
+    if (r && !lobby_meeting()) {
+        lobby_close();
     }
-    if (net_start(&front)) {
-        if (!lobby_meeting()) {
-            lobby_close();
-        }
-        return 1;
-    }
-    return 0;
+    return r;
 }
 
 /* ---- a session begun and ended while the program runs: main_sdl.c stops the game before each and starts it after ---- */

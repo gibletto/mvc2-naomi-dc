@@ -824,6 +824,9 @@ function(mvc2_executable TARGET)
             target_sources(${TARGET} PRIVATE ${PORT}/sdl/netplay.c ${PORT}/sdl/netmenu_sdl.c ${NET_SOURCES}
                 ${LOBBY_SOURCES})
         endif()
+        # two statics of one name are one variable in C, without a word otherwise
+        set_property(SOURCE ${LOBBY_SOURCES} ${PORT}/net/net_play.c ${PORT}/net/lobby_turn.c ${PORT}/net/lobby_relay.c
+            APPEND_STRING PROPERTY COMPILE_FLAGS " -Wredundant-decls")
         if(MVC2_NET_SAN)
             set_source_files_properties(${NET_SOURCES} ${PORT}/sdl/netplay.c ${PORT}/sdl/color_file.c
                 ${PORT}/sdl/custom_color.c PROPERTIES COMPILE_OPTIONS "${NET_SAN}")
