@@ -11,7 +11,7 @@
 #include "pl_char_old.h"
 #include "pl0b_def.h"
 
-extern int dbg_flag_ck( int a, int b ) ;
+extern int dbg_flag_ck( Sint8 a, Sint8 b ) ;
 
 static void shl0b_01_main( PLAYER_WORK *ew );
 

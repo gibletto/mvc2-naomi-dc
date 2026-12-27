@@ -33,9 +33,9 @@ extern PLAYER_WORK *headline_set( int no ) ;
 
 /* the scrolling of a model's texture coordinates */
 extern void obj_uv_clear( void *obj ) ;
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 
 #endif

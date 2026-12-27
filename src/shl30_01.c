@@ -60,7 +60,7 @@ typedef struct SHL30_01_VEC2 {
 
 extern PLAYER_WORK *shl30_02_hold_set( PLAYER_WORK *pl_w );
 extern PLAYER_WORK *shl30_02_drain_set( PLAYER_WORK *ew, PLAYER_WORK *head_w, Sint16 *timer );
-extern void pls30_00_set( PLAYER_WORK *pl_w, PLAYER_WORK *w, int no );
+extern PLAYER_WORK *pls30_00_set( PLAYER_WORK *pl_w, PLAYER_WORK *w, Uint8 no );
 extern void dm00_06_set( PLAYER_WORK *pl_w, PLAYER_WORK *w, Uint8 type );
 
 static Sint16 shl30_01_ofs_a[4][4] = {
@@ -716,8 +716,8 @@ static void shl30_01_head_wind( PLAYER_WORK *ew, SHL30_01_LOCAL_W *lw )
 			ew = ew->work_next ;
 			lw = SHL30_01_LW( ew ) ;
 		} while( -- cnt >= 0 ) ;
-		if( 0 ) ew->pos.x = 1.6666666f ;
-		if( 0 ) ew->pos.y = DOT_Y( 1.0f ) ;
+		if( 0 ) ew->pos.x = 1.6666666f ;	/* left out of the build */
+		if( 0 ) ew->pos.y = DOT_Y( 1.0f ) ;	/* left out of the build */
 		tail_w->pos.x = head_lw->start_x ;
 		tail_w->pos.y = head_lw->start_y ;
 		tail_w->disp_flag = 1 ;
@@ -882,53 +882,55 @@ static void shl30_01_chase_1( PLAYER_WORK *ew, SHL30_01_LOCAL_W *lw )
 	if( pl_w->cg_type >= 0 ){
 		dat = &shl30_01_dat[pl_w->cg_type] ;
 		lw->dat = dat ;
-		if( dat->no < 0 ) scr_excep_x_clr() ;
-		else {
-			shl30_01_pos( ew, lw, dat ) ;
-			ew->disp_flag = 1 ;
-			w = ew ;
-			head_w = ew ;
-			em_w = pl_w->catch_w ;
-			head_lw = lw ;
-			wlw = lw ;
-			for( i = 0 ; i < head_lw->part_cnt ; i ++ ){
-				p = w->pos ;
-				p.x += wlw->rect[0] ;
-				p.y -= wlw->rect[1] ;
-				tgt = caldir_pos_256( &p, &em_w->pos ) ;
-				diff = ( cur = w->dir ) - tgt ;
-				if( diff ){
-					if( !pl_w->disp_dir ){
-						if( diff > 12 ) tgt = cur + 244 ;
-					}
-					else {
-						if( diff < 244 ) tgt = cur + 12 ;
-					}
-				}
-				back = head_w->dir + 0x80 ;
-				lim = back ;
-				if( pl_w->disp_dir ) lim = lim + 0x80 ;
-				if( ( Sint8 )( lim - tgt ) >= 0 ) tgt = back ;
-				w = w->work_next ;
-				wlw = SHL30_01_LW( w ) ;
-				shl30_01_link( w, wlw, tgt ) ;
-			}
-			shl30_01_catch_pos( w, wlw, head_lw->hold_w, pl_w ) ;
-			d = w->pos.x - wlw->old_x ;
-			if( d != 0 ){
-			shift :
-				pl_w->pos.x += d ;
-				w = head_w ;
-				for( i = 0 ; i < head_lw->part_cnt ; i ++ ){
-					w->pos.x += d ;
-					w = w->work_next ;
-				}
-			}
-			return ;
+		if( dat->no < 0 ){
+			scr_excep_x_clr() ;
+			goto steer ;
 		}
+		shl30_01_pos( ew, lw, dat ) ;
+		ew->disp_flag = 1 ;
+		w = ew ;
+		head_w = ew ;
+		em_w = pl_w->catch_w ;
+		head_lw = lw ;
+		wlw = lw ;
+		for( i = 0 ; i < head_lw->part_cnt ; i ++ ){
+			p = w->pos ;
+			p.x += wlw->rect[0] ;
+			p.y -= wlw->rect[1] ;
+			tgt = caldir_pos_256( &p, &em_w->pos ) ;
+			diff = cur = w->dir ;
+			diff -= tgt ;
+			if( diff ){
+				if( !pl_w->disp_dir ){
+					if( diff > 12 ) tgt = cur + 244 ;
+				}
+				else {
+					if( diff < 244 ) tgt = cur + 12 ;
+				}
+			}
+			back = head_w->dir + 0x80 ;
+			lim = back ;
+			if( pl_w->disp_dir ) lim = lim + 0x80 ;
+			if( ( Sint8 )( lim - tgt ) >= 0 ) tgt = back ;
+			w = w->work_next ;
+			wlw = SHL30_01_LW( w ) ;
+			shl30_01_link( w, wlw, tgt ) ;
+		}
+		shl30_01_catch_pos( w, wlw, head_lw->hold_w, pl_w ) ;
+		d = w->pos.x - wlw->old_x ;
+		if( d != 0 ){
+		shift :
+			pl_w->pos.x += d ;
+			w = head_w ;
+			for( i = 0 ; i < head_lw->part_cnt ; i ++ ){
+				w->pos.x += d ;
+				w = w->work_next ;
+			}
+		}
+		return ;
 	}
-	else dat = lw->dat ;
-	if( 1 ) ; else i = 0 ;
+	dat = lw->dat ;
+steer :
 	pl_w->cg_type = -1 ;
 	shl30_01_pos( ew, lw, dat ) ;
 	ew->disp_flag = 1 ;
@@ -941,15 +943,15 @@ static void shl30_01_chase_1( PLAYER_WORK *ew, SHL30_01_LOCAL_W *lw )
 		wlw = SHL30_01_LW( w ) ;
 		tgt = head_w->dir ;
 		cur = w->dir ;
+		diff = cur ;
 		if( pl_w->disp_dir ){
-			if( ( Uint8 )( cur - tgt ) > 17 ) tgt = cur + 239 ;
+			if( ( Uint8 )( diff - tgt ) > 17 ) tgt = cur + 239 ;
 		}
 		else {
 			lim = tgt - cur ;
 			if( lim > 17 ) tgt = cur + 17 ;
 		}
 		shl30_01_link( w, wlw, tgt ) ;
-		if( 0 ) w->dir = cur ; else tgt = 14 ;
 	}
 	shl30_01_catch_pos( w, wlw, head_lw->hold_w, pl_w ) ;
 	d = w->pos.x - wlw->old_x ;
@@ -963,17 +965,16 @@ static void shl30_01_chase_1( PLAYER_WORK *ew, SHL30_01_LOCAL_W *lw )
 		}
 	}
 	shl30_01_catch_set( pl_w, ( PL30_LOCAL_W * )pl_w->tlocal ) ;
-	if( w->dir != head_w->dir ){
-		if( 1 ) ; else i = 0 ;
-		if( !head_lw->hold_w ) return ;
-		if( head_lw->hold_w->pos.y > pl_w->ground_y ) return ;
-		down_se_req( pl_w->catch_w ) ;
-		shl30_01_catch_hold( head_w, pl_w, ( PL30_LOCAL_W * )pl_w->tlocal ) ;
-		if( head_w->routine_1 == 3 ){
-			pl_voice_req( pl_w, 7 ) ;
-			return ;
-		}
+	if( w->dir == head_w->dir ) goto hit ;
+	if( !head_lw->hold_w ) return ;
+	if( head_lw->hold_w->pos.y > pl_w->ground_y ) return ;
+	down_se_req( pl_w->catch_w ) ;
+	shl30_01_catch_hold( head_w, pl_w, ( PL30_LOCAL_W * )pl_w->tlocal ) ;
+	if( head_w->routine_1 == 3 ){
+		pl_voice_req( pl_w, 7 ) ;
+		return ;
 	}
+hit :
 	em_w = pl_w->catch_w ;
 	em_w->dm_hit_w = pl_w ;
 	if( !pl_w->team_no ) em_w->catch_type = 1 ;
@@ -1059,26 +1060,25 @@ aim :	/* nothing jumps here */
 		cur = diff ;
 		turn = head_lw->turn_spd ;
 		diff -= tgt ;
-		if( diff ){
-			if( 1 ) ; else no = 0 ;
-			if( ( Sint8 )diff < 0 ){
-			neg :
-				turn = -turn ;
-				if( ( Uint8 )turn > diff ){
-					cur += head_lw->turn_spd ;
-					goto set ;
-				}
+		if( !diff ) goto turn ;
+		if( ( Sint8 )diff < 0 ){
+		neg :
+			turn = -turn ;
+			if( ( Uint8 )turn > diff ){
+				cur += head_lw->turn_spd ;
+				goto set ;
 			}
-			else {
-			pos :
-				if( 1 ) ; else no = 0 ;
-				if( ( Uint8 )turn < diff ){
-					cur -= turn ;
-				set :
-					tgt = cur ;
-				}
+			goto turn ;
+		}
+		else {
+		pos :
+			if( ( Uint8 )turn < diff ){
+				cur -= turn ;
+			set :
+				tgt = cur ;
 			}
 		}
+	turn :
 		w->dir = tgt ;
 		no = ( ( w->dir + 4 ) & 0xf8 ) / 8 ;
 		SHL30_01_CHAR_SET( w, wlw, no ) ;
@@ -1126,17 +1126,16 @@ aim :	/* nothing jumps here */
 	}
 	if( head_lw->unk_0a ){
 		shl30_01_catch_set( pl_w, ( PL30_LOCAL_W * )pl_w->tlocal ) ;
-		if( w->dir != head_w->dir ){
-			if( 1 ) ; else no = 0 ;
-			if( !head_lw->hold_w ) return ;
-			if( head_lw->hold_w->pos.y > pl_w->ground_y ) return ;
-			down_se_req( pl_w->catch_w ) ;
-			shl30_01_catch_hold( head_w, pl_w, ( PL30_LOCAL_W * )pl_w->tlocal ) ;
-			if( head_w->routine_1 == 3 ){
-				pl_voice_req( pl_w, 7 ) ;
-				return ;
-			}
+		if( w->dir == head_w->dir ) goto hit ;
+		if( !head_lw->hold_w ) return ;
+		if( head_lw->hold_w->pos.y > pl_w->ground_y ) return ;
+		down_se_req( pl_w->catch_w ) ;
+		shl30_01_catch_hold( head_w, pl_w, ( PL30_LOCAL_W * )pl_w->tlocal ) ;
+		if( head_w->routine_1 == 3 ){
+			pl_voice_req( pl_w, 7 ) ;
+			return ;
 		}
+	hit :
 		em_w = pl_w->catch_w ;
 		em_w->dm_hit_w = pl_w ;
 		if( !pl_w->team_no ) em_w->catch_type = 1 ;
@@ -1193,8 +1192,7 @@ static void shl30_01_chase_2( PLAYER_WORK *ew, SHL30_01_LOCAL_W *lw )
 	}
 	if( pl_w->cg_type < 0 ) scr_excep_x_clr() ;
 	else {
-		dat = &shl30_01_dat[pl_w->cg_type] ;
-		lw->dat = dat ;
+		lw->dat = dat = &shl30_01_dat[pl_w->cg_type] ;
 		if( dat->no < 0 ){
 			scr_excep_x_clr() ;
 			goto steer_b ;
@@ -1247,7 +1245,6 @@ steer_b :
 	pl_w->cg_type = -1 ;
 	shl30_01_pos( ew, lw, dat ) ;
 	ew->disp_flag = 1 ;
-	if( 0 ) head_lw->wind_turn = lw->part_cnt ;
 	w = ew ;
 	head_w = ew ;
 	wlw = lw ;
@@ -1257,15 +1254,15 @@ steer_b :
 		wlw = SHL30_01_LW( w ) ;
 		tgt = head_w->dir ;
 		cur = w->dir ;
+		diff = cur ;
 		if( pl_w->disp_dir ){
-			if( ( Uint8 )( cur - tgt ) > 17 ) tgt = cur + 239 ;
+			if( ( Uint8 )( diff - tgt ) > 17 ) tgt = cur + 239 ;
 		}
 		else {
 			lim = tgt - cur ;
 			if( lim > 17 ) tgt = cur + 17 ;
 		}
 		shl30_01_link( w, wlw, tgt ) ;
-		if( 0 ) w->dir = cur ; else tgt = 14 ;
 	}
 	shl30_01_catch_pos( w, wlw, head_lw->hold_w, pl_w ) ;
 	d = w->pos.x - wlw->old_x ;
@@ -1278,15 +1275,14 @@ steer_b :
 			w = w->work_next ;
 		}
 	}
-	if( w->dir != head_w->dir ){
-		if( 1 ) ; else i = 0 ;
-		if( !head_lw->hold_w ) return ;
-		if( head_lw->hold_w->pos.y > pl_w->ground_y ) return ;
-		if( head_w->routine_1 == 3 ){
-			pl_voice_req( pl_w, 7 ) ;
-			return ;
-		}
+	if( w->dir == head_w->dir ) goto hit ;
+	if( !head_lw->hold_w ) return ;
+	if( head_lw->hold_w->pos.y > pl_w->ground_y ) return ;
+	if( head_w->routine_1 == 3 ){
+		pl_voice_req( pl_w, 7 ) ;
+		return ;
 	}
+hit :
 	p = pl_w->catch_w->pos ;
 	p.y = pl_w->catch_w->ground_y ;
 	burst_set( pl_w->catch_w, &p, 1, 0x179 ) ;
@@ -1675,15 +1671,14 @@ static void shl30_01_dat_set( PLAYER_WORK *ew, SHL30_01_LOCAL_W *lw, SHL30_01_DA
 	next :
 		wlw->aim_dir = cur ;
 		cur += step ;
-		if( ( Sint8 )step >= 0 ){
-			if( ( Sint8 )( limit - cur ) >= 0 ) goto acc ;
-		}
-		else {
-			if( ( Sint8 )( limit - cur ) < 0 ) goto acc ;
-		}
+		if( ( Sint8 )step < 0 ) goto back ;
+		if( ( Sint8 )( limit - cur ) >= 0 ) goto acc ;
+		goto stop ;
+	back :
+		if( ( Sint8 )( limit - cur ) < 0 ) goto acc ;
+	stop :
 		cur = limit ;
 	acc :
-		if( 0 ) ew->disp_flag = 0 ;
 		step += accel ;
 		if( !accel ) goto next_w ;
 		if( ( Sint8 )accel < 0 ){

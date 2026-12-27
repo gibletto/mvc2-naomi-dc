@@ -20,12 +20,12 @@ extern void ex_sound_load2( void ) ;
 extern void total_vol_init( void ) ;
 
 /* the uv scroll of a model */
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_pos_get( VEC3 *pos ) ;
-extern void obj_uv_pos_put( VEC3 *pos ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_pos_get( VEC3 *pos ) ;
+extern int obj_uv_pos_put( VEC3 *pos ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 
 /****************************************************************/
 /*			The model's texture coordinates slide: the wave		*/
@@ -1214,7 +1214,7 @@ static void at02_script( void )
 		at02_back_col[0] = -1 ;
 		at02_back_col[1] = -1 ;
 #ifndef TARGET_DC
-		if( 0 ) at02_name_no = -1 ;
+		if( 0 ) at02_name_no = -1 ;	/* left out of the build */
 #endif
 		fog_work.on = 1 ;
 		at02_name_no = 0 ;
@@ -1296,7 +1296,7 @@ static void at02_script( void )
 		at02_back_col[0] = -1 ;
 		at02_back_col[1] = -1 ;
 #ifndef TARGET_DC
-		if( 0 ) at02_rec_no = -1 ;
+		if( 0 ) at02_rec_no = -1 ;	/* left out of the build */
 #endif
 		fog_work.on = 1 ;
 		at02_name_no = 0 ;

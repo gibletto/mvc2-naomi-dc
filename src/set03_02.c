@@ -8,10 +8,10 @@
 
 #define DEG_ANG( n )	( ( Sint32 )( ( n ) * 65536.0f / 360.0f + 0.5f ) & 0xffff )
 
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_pos_get( VEC3 *v ) ;
-extern void obj_uv_pos_put( VEC3 *v ) ;
+extern int obj_uv_pos_get( VEC3 *v ) ;
+extern int obj_uv_pos_put( VEC3 *v ) ;
 
 static VEC3 set03_02_pos = { -1124.31f, 352.0f, -387.96f } ;
 static VEC3 set03_02_rot = { 0.0f, 45.0f, 180.0f } ;

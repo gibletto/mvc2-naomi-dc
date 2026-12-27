@@ -25,7 +25,7 @@ extern void dm0c_wall_paper( int no ) ;
 extern void dm0c_vm_win_set( int st ) ;
 extern void dm0c_vm_msg_set( void ) ;
 extern void home_menu_set( void ) ;
-extern void headline_sub_set( int no ) ;
+extern PLAYER_WORK *headline_sub_set( int no ) ;
 extern void option_game_set( void ) ;
 extern void option_key_set( void ) ;
 extern void option_adjust_set( void ) ;
@@ -790,32 +790,27 @@ void option_end( OPTION_WORK *ow )
 /****************************************************************/
 int lr_select( Uint16 sw, int no, int max, int mode )
 {
-	int stop, se, lever ;
+	int lever ;
 
 	lever = sw & KEY_LEVER ;
-	stop = mode & 1 ;
-	se = mode & 2 ;
 	if( lever == KEY_LEFT ){
 		no -- ;
-		if( stop ){
-			if( no < 0 ) no = 0 ;
-			else na_req( se ? 4 : 1 ) ;
-		} else {
+		if( ( mode & 1 ) && no < 0 ) no = 0 ;
+		else {
 			if( no < 0 ) no = max ;
-			na_req( se ? 4 : 1 ) ;
+			if( mode & 2 ) na_req( 4 ) ;
+			else na_req( 1 ) ;
 		}
 	}
 	if( lever == KEY_RIGHT ){
 		no ++ ;
-		if( stop ){
-			if( no > max ) no = max ;
-			else na_req( se ? 4 : 1 ) ;
-		} else {
-			if( no > max ) no = 0 ;
-			na_req( se ? 4 : 1 ) ;
+		if( ( mode & 1 ) && no > max ) no = max ;
+		else {
+			no = no > max ? 0 : no ;
+			if( mode & 2 ) na_req( 4 ) ;
+			else na_req( 1 ) ;
 		}
 	}
-	if( 0 ){ na_req( 1 ) ; na_req( 4 ) ; }	/* left out of the build */
 	return no ;
 }
 
@@ -834,32 +829,27 @@ int lr_select_stop( Uint16 sw, int no, int max )
 /****************************************************************/
 int ud_select( Uint16 sw, int no, int max, int mode )
 {
-	int stop, se, lever ;
+	int lever ;
 
 	lever = sw & KEY_LEVER ;
-	stop = mode & 1 ;
-	se = mode & 2 ;
 	if( lever == KEY_UP ){
 		no -- ;
-		if( stop ){
-			if( no < 0 ) no = 0 ;
-			else na_req( se ? 4 : 1 ) ;
-		} else {
+		if( ( mode & 1 ) && no < 0 ) no = 0 ;
+		else {
 			if( no < 0 ) no = max ;
-			na_req( se ? 4 : 1 ) ;
+			if( mode & 2 ) na_req( 4 ) ;
+			else na_req( 1 ) ;
 		}
 	}
 	if( lever == KEY_DOWN ){
 		no ++ ;
-		if( stop ){
-			if( no > max ) no = max ;
-			else na_req( se ? 4 : 1 ) ;
-		} else {
-			if( no > max ) no = 0 ;
-			na_req( se ? 4 : 1 ) ;
+		if( ( mode & 1 ) && no > max ) no = max ;
+		else {
+			no = no > max ? 0 : no ;
+			if( mode & 2 ) na_req( 4 ) ;
+			else na_req( 1 ) ;
 		}
 	}
-	if( 0 ){ na_req( 1 ) ; na_req( 4 ) ; }	/* left out of the build */
 	return no ;
 }
 

@@ -21,7 +21,7 @@ extern void vms_init( void ) ;
 extern NLthd sys_font_thd[];	/* the system font */
 extern NLthd sys_spr_thd[];
 
-extern void SortModeSet( int mode ) ;
+extern void SortModeSet( Sint32 mode ) ;
 extern void SysTransReset( void ) ;
 extern void sprite_init( void ) ;
 extern void col_send( void ) ;

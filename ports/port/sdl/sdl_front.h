@@ -149,4 +149,7 @@ static inline int key_held(SDL_Scancode k) {
     return SDL_GetKeyboardState(NULL)[k] != 0;
 }
 
+/* main_sdl.c's: how much longer (or shorter) netplay's frames are now, as a part; their sound with them */
+double pace_part(void);
+
 #endif

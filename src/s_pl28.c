@@ -40,7 +40,7 @@ typedef struct EF28_LOCAL_W {
 
 #define EF28_LW( ew )	( ( EF28_LOCAL_W * )&( ew )->obj_mtx )	/* an effect keeps its own work at obj_mtx */
 
-extern PLAYER_WORK *shl28_00_set( PLAYER_WORK *pl_w, int no );
+extern PLAYER_WORK *shl28_00_set( PLAYER_WORK *pl_w, Uint8 no );
 extern PLAYER_WORK *shl28_01_set( PLAYER_WORK *pl_w, Uint8 type );
 
 void pl28_main( PLAYER_WORK *pl_w );

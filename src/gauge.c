@@ -156,9 +156,9 @@ typedef struct GAUGE_LOCAL_W {
 
 static PLAYER_WORK *timer_gauge_w[6] ;
 static Uint8 unk_0C2FB488[16] ;
-extern void obj_uv_begin( void *src, void *obj ) ;
+extern int obj_uv_begin( void *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_col_put( Uint32 *col ) ;
+extern int obj_uv_col_put( Uint32 *col ) ;
 
 static void gauge_set( int no ) ;
 static void gauge_mark_set( int side, int no ) ;

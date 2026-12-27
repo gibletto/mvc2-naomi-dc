@@ -2783,7 +2783,6 @@ int vms_task_card( int port, Uint8 side )
 	VMS_CARD_DATA *card = &vms_buf_b[side].d ;
 	int rc ;
 
-	if( 0 ) side = 4 ;	/* left out of the build */
 	switch( vms_work.card_task_step[side][0] ){
 	case 0:
 		if( vms_slot[port].sys_file != 2 || vms_slot[port].vm_file != 2 ) return 5 ;
@@ -2793,8 +2792,7 @@ int vms_task_card( int port, Uint8 side )
 		vms_work.card_task_step[side][0] ++ ;
 		return 0 ;
 	case 1:
-		rc = vms_exec_reload( port, side ) ;
-		if( rc != -1 ){
+		if( ( rc = vms_exec_reload( port, side ) ) != -1 ){
 			if( rc == 0 ){
 				vms_work.card_task_step[side][0] ++ ;
 				return 0 ;
@@ -2846,8 +2844,7 @@ int vms_task_card( int port, Uint8 side )
 			return 2 ;
 		}
 	case 3:
-		rc = vms_exec_resave( port, side ) ;
-		if( rc != -1 ){
+		if( ( rc = vms_exec_resave( port, side ) ) != -1 ){
 			if( rc == 0 ){
 				vms_work.card_task_step[side][0] = 0 ;
 				vms_work.card_done_bit |= VMS_BIT( side ) ;

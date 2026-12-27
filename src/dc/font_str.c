@@ -289,7 +289,7 @@ void log_clear( void )
 void log_disp( void )
 {
 	Float w, dy, tag_w, sep_w ;
-	Float x, y, z, len ;
+	Float x, z, len ;
 	Uint16 sw ;
 	int i, line, n ;
 
@@ -336,10 +336,6 @@ void log_disp( void )
 			if( font_w->log.tag[line][0] ){
 				str_put2( x, 87.0f + dy * i, z, 8, font_w->log.tag[line] ) ;
 				x += tag_w ;
-				if( 0 ){	/* left out of the build */
-					dy = w ;
-					line = 0 ;
-				}
 			}
 			if( !strcmp( font_w->log.name[line], ( char * )net_handle ) ){
 				str_put2( x, 87.0f + dy * i, z, 7, font_w->log.name[line] ) ;
@@ -348,19 +344,17 @@ void log_disp( void )
 			}
 			len = strlen( font_w->log.name[line] ) ;
 			x += w * ( len / 2.0f ) ;
-			if( 0 ) i = line ;	/* left out of the build */
 		}
-		y = 87.0f + dy * i ;
-		str_put2( x, y, z, 6, " " ) ;
+		str_put2( x, 87.0f + dy * i, z, 6, " " ) ;
 		x += sep_w ;
 		font_w->log.text[line][42] = 0 ;
 		if( !log_scroll ){
-			str_put2( x, y, z, 6, font_w->log.text[line] ) ;
+			str_put2( x, 87.0f + dy * i, z, 6, font_w->log.text[line] ) ;
 		} else {
-			str_put2( x, y, z, 8, font_w->log.text[line] ) ;
+			str_put2( x, 87.0f + dy * i, z, 8, font_w->log.text[line] ) ;
 		}
-		line ++ ;
-		i ++ ;
+		line = line + 1 ;
+		i += 1 ;
 		if( line >= LOG_LINE ) line = 0 ;
 	}
 }

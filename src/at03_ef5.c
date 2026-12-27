@@ -8,10 +8,10 @@
 static VEC3 at03_ef5_rot = { 0.0f, 0.0f, 0.0f } ;	/* never used */
 static VEC3 at03_ef5_scale = { 1.0f, 1.0f, 1.0f } ;	/* never used */
 
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 extern void obj_uv_clear( void *obj ) ;
 
 static void at03_ef5_main( PLAYER_WORK *ew ) ;

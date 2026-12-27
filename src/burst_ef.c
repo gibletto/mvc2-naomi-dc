@@ -9,10 +9,10 @@
 #include "burst_ef.h"
 
 extern void obj_func_set( PLAYER_WORK *w, void ( *func )( PLAYER_WORK *w ) ) ;
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 
 /* the smoke's models, three scales the code does not use, and the sparks' models */
 static Sint32 burst_smoke_objs[2] = { 0x55, 0xa7 } ;

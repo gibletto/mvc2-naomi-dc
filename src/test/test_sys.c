@@ -81,7 +81,7 @@ static void jamma_read( void )
 			sys_sw.off = sys_sw.old & ~sys_sw.now ;
 			hi = *sw ++ ;
 			lo = *sw ++ ;
-			if( 0 ) hi = 0 ;
+			if( 0 ) hi = 0 ;	/* left out of the build */
 			sw_work[0].old = sw_work[0].now ;
 			sw_work[0].now = ( ( Uint16 )hi << 8 & 0xff00 ) + ( Uint8 )lo ;
 			pad_read( 0 ) ;

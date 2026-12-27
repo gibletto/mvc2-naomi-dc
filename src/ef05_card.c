@@ -8,10 +8,10 @@
 #include "select.h"
 
 extern void sel_spin_set( PLAYER_WORK *ew );
-extern void obj_uv_begin( int *src, void *obj );
+extern int obj_uv_begin( int *src, void *obj );
 extern int obj_uv_next( void );
-extern void obj_uv_get( Float *x, Float *y );
-extern void obj_uv_put( Float *x, Float *y );
+extern int obj_uv_get( Float *x, Float *y );
+extern int obj_uv_put( Float *x, Float *y );
 extern void obj_uv_clear( void *obj );
 extern void look_rotate( VEC3 *from, VEC3 *to, Sint32 roll );
 

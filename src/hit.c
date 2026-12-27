@@ -126,7 +126,7 @@ static void hit_box_ck_all( register PLAYER_WORK *at_w, PLAYER_WORK *dm_w, Uint1
 		len = &hit_len3 ;
 		hit_box_ck( at_w, dm_w, no, d, len ) ;
 	}
-	if( 0 ) dm_w->frame_box = db ;
+	if( 0 ) dm_w->frame_box = db ;	/* left out of the build */
 }
 
 /*==============================================================*/

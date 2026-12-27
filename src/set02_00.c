@@ -11,10 +11,10 @@
 #define DEG_ANG( n )	( ( Sint32 )( ( n ) * 65536.0f / 360.0f + 0.5f ) & 0xffff )
 
 /* Kamui */
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *u, Float *v ) ;
-extern void obj_uv_put( Float *u, Float *v ) ;
+extern int obj_uv_get( Float *u, Float *v ) ;
+extern int obj_uv_put( Float *u, Float *v ) ;
 extern void set02_set( PLAYER_WORK *pl_w ) ;
 
 /* a table of key poses is a run of these: the count (cnt), the frames each move takes (cnt - 1

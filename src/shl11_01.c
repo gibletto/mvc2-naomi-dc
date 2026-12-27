@@ -637,7 +637,7 @@ static void shl11_01_c_main( PLAYER_WORK *ew )
 /*==============================================================*/
 static void shl11_01_c_init( PLAYER_WORK *ew )
 {
-	ew->routine_0 ++ ;
+	ew->routine_0 = ew->routine_0 + 1 ;
 	CHAR_PART_COPY( ew, ew->master_w ) ;
 	ew->disp_flag = 1 ;
 	ew->pl_no = ew->master_w->pl_no ;
@@ -650,8 +650,7 @@ static void shl11_01_c_init( PLAYER_WORK *ew )
 	ew->scale = ew->master_w->scale ;
 	ew->prio = ew->master_w->prio ;
 	ew->prio = 12 ;
-	if( 1 ) ew->sub_prio = ew->pl_no * 4 + 4 ;
-	else ew->sub_prio = ew->pl_no * 4 + 4 ;
+	ew->sub_prio = ew->pl_no * 4 + 4 ;
 	shl11_01_lw->zombie_shot_flag = 1 ;
 	shl11_01_lw->zombie_land_flag = 0 ;
 	ew->atck_no = pl11_at_zombie_h ;

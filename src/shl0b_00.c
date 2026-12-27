@@ -410,14 +410,14 @@ static void shl0b_00_hit_set( PLAYER_WORK *ew, SHL0B_00_LOCAL_W *lw, Uint8 no )
 static void shl0b_00_throw_fly( PLAYER_WORK *ew, SHL0B_00_LOCAL_W *lw )
 {
 	PLAYER_WORK *pl_w = ew->master_w ;
+	PL0B_LOCAL_W *plw = PL0B_LW( pl_w ) ;	/* unused */
 
 	if( ew->hit_flag < 0 ) goto set ;
 	if( ew->hit_box_no ){
 set :
 		pls0b_00_set2( ew, 10, ew->sub_type ) ;
 	} else {
-		if( 1 ) pl_char_move( ew ) ;
-		else pl_char_move( pl_w ) ;
+		pl_char_move( ew ) ;
 		ew->pos.x += ew->spd.x ;
 		ew->spd.x += ew->acc.x ;
 		ew->pos.y += ew->spd.y ;

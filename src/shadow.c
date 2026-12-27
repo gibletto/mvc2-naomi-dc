@@ -38,12 +38,11 @@ static void shadow_main( PLAYER_WORK *ew )
 	const Sint16 *ofs ;
 	const Float *size ;
 
-	if( pl_w->routine_0 >= 2 ){
-		if( 1 ) ew->disp_flag = 0 ;
-		else ew->disp_flag = 0 ;
-		Push_work( ew ) ;
-		return ;
-	}
+	if( pl_w->routine_0 < 2 ) goto live ;
+	ew->disp_flag = 0 ;
+	Push_work( ew ) ;
+	return ;
+live :
 	if( !pl_w->be_flag || pl_w->cg_shadow == 0xff ){
 		ew->disp_flag = 0 ;
 	} else {

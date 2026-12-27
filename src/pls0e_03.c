@@ -200,14 +200,14 @@ static void pls0e_03_anim( PLAYER_WORK *ew, PLAYER_WORK *pl_w )
 	for( i = 0 ; i < n - 1 ; i ++ ){
 		no = pls0e_03_char_tbl[ew->id] + 85 ;
 		pl_char_set2( ew, Char_Effect, no, ew->dir ) ;
-		if( !ew->disp_flag && !on ){
+		if( !ew->disp_flag && on == 0 ){
 			ew->disp_flag = 1 ;
 			on = 1 ;
 		}
 		ew = ew->work_next ;
 	}
-	if( 0 ) ew->id = i ;
-	pl_char_set2( ew, 15, 5, ( ( ew->dir + 2 ) & 31 ) >> 2 ) ;
+	no = ( ( ew->dir + 2 ) & 31 ) >> 2 ;
+	pl_char_set2( ew, 15, 5, no ) ;
 	catch_pos_set( ew, ew->catch_w ) ;
 }
 

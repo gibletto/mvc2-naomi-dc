@@ -451,7 +451,8 @@ PLAYER_WORK *dm0f_page1_set( int flag )
 		w->jmp_addr = dm0f_page1_arrow ;
 		w->obj = obj_dm0f->obj[179] ;
 		w->obj_flag = OBJ_POS | OBJ_TRNSL ;
-		w->pos.y = flag ? 1.8f : 1.8f - 3.0f ;
+		if( flag ) w->pos.y = 1.8f ;
+		else w->pos.y = 1.8f - 3.0f ;
 		w->pos.x = 6.0f ;
 		w->pos.z = -13.0f ;
 		w->fade.trnsl = 0.0f ;
@@ -463,12 +464,10 @@ PLAYER_WORK *dm0f_page1_set( int flag )
 		w->jmp_addr = dm0f_page1_arrow ;
 		w->obj = obj_dm0f->obj[166] ;
 		w->obj_flag = OBJ_POS | OBJ_TRNSL ;
-		w->pos.y = flag ? 2.8f : 2.8f - 3.0f ;
+		if( flag ) w->pos.y = 2.8f ;
+		else w->pos.y = 2.8f - 3.0f ;
 		w->pos.x = 6.0f ;
 		w->pos.z = -12.89f ;
-	}
-	if( 0 ){	/* a check left out of the build */
-		if( Sys ) if( Sys ) ;
 	}
 	return dm0f_page1_w[13] ;
 }

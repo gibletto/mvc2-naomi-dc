@@ -15,10 +15,10 @@ extern void pl18_se_req( Uint8 no ) ;
 extern void s_set08_set( void ) ;
 
 /* the uv scroll of a model */
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 extern void obj_uv_clear( void *obj ) ;
 
 static VEC3 set08_00_chip_pos_tbl[2] = {
@@ -377,7 +377,7 @@ static void set08_00_glow_main( PLAYER_WORK *ew )
 		}
 		break ;
 	case 5 :
-		if( 0 ){
+		if( 0 ){	/* left out of the build */
 			if( stage_work.event > 240 ) if( stage_no == 0 || stage_no == 1 ) ;
 		}
 		break ;

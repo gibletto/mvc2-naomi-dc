@@ -4,10 +4,10 @@
 #include "hit_work.h"
 #include "work.h"
 
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 extern void obj_uv_clear( void *obj ) ;
 
 static void set08_07_main( PLAYER_WORK *ew ) ;

@@ -369,30 +369,35 @@ int pl22_delay_ck( PLAYER_WORK *pl_w )
 
 	if( !pl_w->obj_flag ) com = com_midare ;
 	else com = com_dmidare ;
-	if( com_nml_ck( pl_w, com, &pl_w->com_w ) && *pl_w->gauge_level ){
-		pl_w->delay_sp_type = pl22_sp_midare ;
-		/* from the European disc on, a hyper combo sets the attack level too */
+	if( com_nml_ck( pl_w, com, &pl_w->com_w ) ){
+		if( *pl_w->gauge_level ){
+			pl_w->delay_sp_type = pl22_sp_midare ;
+			/* from the European disc on, a hyper combo sets the attack level too */
 #if BUILD_DATE >= 20000412
-		pl_w->atck_level = 1 ;
+			pl_w->atck_level = 1 ;
 #endif
-		return 1 ;
+			return 1 ;
+		}
 	}
 	if( !pl_w->obj_flag ) com = com_shinkuu ;
 	else com = com_dshinkuu ;
-	if( com_nml_ck( pl_w, com, &pl_w->com_w0 ) && *pl_w->gauge_level ){
-		pl_w->delay_sp_type = com[2] ;
+	if( com_nml_ck( pl_w, com, &pl_w->com_w0 ) ){
+		if( *pl_w->gauge_level ){
+			pl_w->delay_sp_type = com[2] ;
 #if BUILD_DATE >= 20000412
-		pl_w->atck_level = 1 ;
+			pl_w->atck_level = 1 ;
 #endif
-		return 1 ;
+			return 1 ;
+		}
 	}
-	if( com_nml_ck( pl_w, com_haru, &pl_w->com_w1 ) && *pl_w->gauge_level ){
-		if( 1 ) pl_w->delay_sp_type = pl22_sp_haru ;
-		else pl_w->delay_sp_type = pl22_sp_haru ;
+	if( com_nml_ck( pl_w, com_haru, &pl_w->com_w1 ) ){
+		if( *pl_w->gauge_level ){
+			pl_w->delay_sp_type = pl22_sp_haru ;
 #if BUILD_DATE >= 20000412
-		pl_w->atck_level = 1 ;
+			pl_w->atck_level = 1 ;
 #endif
-		return 1 ;
+			return 1 ;
+		}
 	}
 	if( pl_w->obj_flag && com_seq_ck( pl_w, com_shungoku, &pl_w->com_w7 ) && *pl_w->gauge_level >= 3 ){
 		pl_w->delay_sp_type = pl22_sp_shungoku ;
@@ -1008,6 +1013,7 @@ void pl22_win( PLAYER_WORK *pl_w )
 				PL22_LW( pl_w )->win5_flag = 0 ;
 				pl_char_set( pl_w, Char_Win, 3 ) ;
 			}
+			goto move ;
 		} else if( pl_w->routine_3 == 6 ){
 			pl_w->win_wait = 0xff ;
 			if( PL22_LW( pl_w )->win6_flag ){
@@ -1025,12 +1031,11 @@ void pl22_win( PLAYER_WORK *pl_w )
 				if( PL22_LW( pl_w )->cmd_flag ) shl22_00_set( pl_w, 3 ) ;
 				else shl22_00_set( pl_w, 2 ) ;
 			}
-			return ;
 		}
-	}
+	} else {
 move :
-	if( 0 ) pl_w->cg_type = 0 ;
-	pl_char_move( pl_w ) ;
+		pl_char_move( pl_w ) ;
+	}
 }
 
 static void sp_shouou( PLAYER_WORK *pl_w );

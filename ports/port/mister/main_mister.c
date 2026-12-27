@@ -487,6 +487,7 @@ static void net_hold(void) {
     if (net_held <= 200) {
         host_log("netplay: frame %u held", net_held_last);
     }
+    mister_gl_hold();
     while (mister_us() < until) {
         usleep(1000);
         net_poll();
@@ -1501,7 +1502,14 @@ int main(int argc, char** argv) {
     }
     host_log("netplay: %u frames held (the last at frame %u), %u run unshown to make up for late ones, %u more for the "
              "other side", net_held, net_held_last, net_late, net_extra);
+    lobby_meet_cut();               /* closed in a match: into the file before the goodbye, as a core change from the
+                                       MiSTer's menu can cut the program off before the end */
     net_report();
+    int netplay = net_play();       /* net_close forgets it */
+    if (lobby_meeting()) {
+        net_close();
+        lobby_meet_end();
+    }
 #endif
     mister_save_flush();
     mister_prof_stop();
@@ -1524,7 +1532,7 @@ int main(int argc, char** argv) {
         return MISTER_RESTART_EXIT;
     }
 #ifdef MVC2_NETPLAY
-    if (net_play()) {
+    if (netplay) {
         return MISTER_NET_EXIT;
     }
 #endif

@@ -59,7 +59,6 @@ static void pad_read( int side )
 	Uint16 sw ;
 	Uint8 dir ;
 	Float x, y ;
-	SW_WORK *kw ;
 	Sint32 ang ;
 
 	if( rom_dma_flag ) return ;
@@ -72,8 +71,7 @@ static void pad_read( int side )
 		sw_work[side].stick_x = pad_peri[side]->x1 ;
 		sw_work[side].stick_y = pad_peri[side]->y1 ;
 		on = pad_peri[side]->on ;
-		kw = ( SW_WORK * )( ( Uint32 )sw_work + side * 20 ) ;
-		if( sw_work[side].now & KEY_LEVER ) sw = kw->now ;
+		if( sw_work[side].now & KEY_LEVER ) sw = sw_work[side].now ;
 		else {
 			sw = 0 ;
 			if( on & PDD_DGT_KU ) sw = KEY_UP ;
@@ -81,8 +79,8 @@ static void pad_read( int side )
 			if( on & PDD_DGT_KL ) sw |= KEY_LEFT ;
 			if( on & PDD_DGT_KR ) sw |= KEY_RIGHT ;
 			if( !sw ){
-				x = kw->stick_x ;
-				y = kw->stick_y ;
+				x = sw_work[side].stick_x ;
+				y = sw_work[side].stick_y ;
 				if( x * x + y * y > 6400.0f ){
 					ang = nlArcTan2( x, y ) ;
 					dir = ( Uint16 )( ang + 0x1000 ) / 0x2000 & 7 ;
@@ -90,7 +88,6 @@ static void pad_read( int side )
 				}
 			}
 			sw |= sw_work[side].now & ( KEY_BUTTON | KEY_START ) ;
-			if( 0 ) sw |= kw->now & sw_work[side].now ;
 		}
 		if( on & PDD_DGT_ST ) sw |= KEY_START ;
 		if( on & PDD_DGT_TX ) sw |= 0x200 ;
@@ -148,7 +145,7 @@ static void jamma_read( void )
 			sys_sw.off = sys_sw.old & ~sys_sw.now ;
 			hi = *sw ++ ;
 			lo = *sw ++ ;
-			if( 0 ) hi = 0 ;
+			if( 0 ) hi = 0 ;	/* left out of the build */
 			sw_work[0].old = sw_work[0].now ;
 			sw_work[0].now = ( ( Uint16 )hi << 8 & 0xff00 ) + ( Uint8 )lo ;
 			pad_read( 0 ) ;

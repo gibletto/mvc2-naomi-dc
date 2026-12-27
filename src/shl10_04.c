@@ -252,7 +252,7 @@ static void shl10_04_catch_hold( PLAYER_WORK *ew, PLAYER_WORK *pl_w )
 	ew->routine_0 ++ ;
 	ew->disp_flag = 0 ;
 	if( PL10_LW( pl_w )->claw_hop_cnt ){
-		if( 0 ) PL10_LW( pl_w )->claw_hop_cnt -- ;
+		if( 0 ) PL10_LW( pl_w )->claw_hop_cnt -- ;	/* left out of the build */
 		PL10_LW( pl_w )->claw_hop_cnt -- ;
 	}
 	return ;

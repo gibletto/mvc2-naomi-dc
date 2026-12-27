@@ -704,7 +704,7 @@ static void shl34_00_trail_move( PLAYER_WORK *ew, PLAYER_WORK *pl_w )
 	Sint16 cnt ;
 
 	dist = ew->pos.x - pl_w->pos.x - lw->ofs[0] ;
-	if( 0 ) elw = elw + 1 ;
+	if( 0 ) elw = elw + 1 ;	/* left out of the build */
 	if( !pl_w->disp_dir ) dist = -dist ;
 	if( dist < 0.0f ) return ;
 	f20 = shl34_00_reach_tbl[pl_w->atck_level].x * 1.6666666f / 256.0f ;

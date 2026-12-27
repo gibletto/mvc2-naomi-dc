@@ -9,10 +9,10 @@
 #define DEG_ANG( n )	( ( Sint32 )( ( n ) * 65536.0f / 360.0f + 0.5f ) & 0xffff )
 
 extern void obj_uv_clear( void *obj ) ;
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 
 void frame_move( PLAYER_WORK *w ) ;
 void frame_cursor_main( PLAYER_WORK *w ) ;
@@ -215,13 +215,13 @@ void frame_move( PLAYER_WORK *w )
 /****************************************************************/
 void dm0d_frame_all_set( void )
 {
+	PLAYER_WORK *w ;
 	int i ;
 
 	for( i = 0 ; i < 11 ; i ++ ) dm0d_frame_set( 0, i, 0 ) ;
 	dm0d_frame_set( 1, 0, 0 ) ;
 	dm0d_frame_set( 3, 0, 0 ) ;
-	dm0d_frame_set( 2, 0, 0 ) ;
-	if( 0 ) dm0d_frame_set( 2, 0, 0 ) ;
+	w = dm0d_frame_set( 2, 0, 0 ) ;
 }
 
 /****************************************************************/

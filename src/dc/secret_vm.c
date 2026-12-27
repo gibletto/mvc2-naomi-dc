@@ -188,14 +188,11 @@ void vm_save_port( Uint16 sw )
 void vm_save( Uint16 sw )
 {
 	int ret ;
-	int port ;
 	int bit ;
 
-	if( 0 ) if( decide_cancel_ck() ) Sys->r_no_7 = 2 ;	/* left out of the build */
-	port = vms_work.cursor_port ;
 	switch( Sys->r_no_6 ){
 	case 0 :
-		if( vms_card_sys_ck( port ) ){
+		if( vms_card_sys_ck( vms_work.cursor_port ) ){
 			Sys->r_no_6 = 1 ;
 			vms_work.vm_msg[0] = 6 ;
 			vms_work.vm_msg[1] = 1 ;
@@ -205,7 +202,7 @@ void vm_save( Uint16 sw )
 		return ;
 		break ;	/* left out of the build */
 	case 1 :
-		ret = vms_card_ck( port ) ;
+		ret = vms_card_ck( vms_work.cursor_port ) ;
 		if( ret == 0 || ret == -1 ) goto back ;
 		switch( Sys->r_no_7 ){
 		case 0 :

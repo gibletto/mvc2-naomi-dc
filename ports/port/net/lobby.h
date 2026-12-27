@@ -66,6 +66,7 @@ void lobby_ignore(const LOBBY_GAME* g, int how);        /* IGNORE_* */
 int lobby_meeting(void);                    /* this session came from the lobby */
 int lobby_meet_host(void);
 const char* lobby_meet_name(void);
+void lobby_meet_cut(void);              /* the program ends: why the match is over goes into the file now */
 void lobby_meet_end(void);
 /* how the two connect, known before the session: 0 not yet, 1 directly (both chose it), 2 through the relay at relay with
    ticket, -1 not at all (lobby_note) */

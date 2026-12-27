@@ -12,7 +12,7 @@
 
 /* Kamui and the effect library */
 extern void move_pos_spd( PLAYER_WORK *w ) ;
-extern void land_big_ef_set( VEC3 *pos, int big ) ;
+extern void land_big_ef_set( VEC3 *pos, Sint8 big ) ;
 extern void set06_03_set( PLAYER_WORK *pl_w ) ;
 
 /* where object 4 and the pieces start, where each piece lands and how it lands turned */

@@ -138,9 +138,10 @@ void secret_factor( void )
 			if( vms_work.d_point && vms_work.v_point ) vms_work.vm_msg[0] = 3 ;
 			else if( vms_work.d_point ){
 				vms_work.vm_msg[0] = 1 ;
-				if( 0 ) vms_work.vm_msg[0] = 1 ;	/* left out of the build */
+				goto msg ;
 			} else if( !vms_work.v_point ) goto none ;
 			else vms_work.vm_msg[0] = 2 ;
+		msg :
 			dm0c_vm_msg_set() ;
 			vms_work.vm_msg[1] = 1 ;
 			dm0c_vm_win_set( vms_work.vm_msg[1] ) ;

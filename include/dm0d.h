@@ -5,10 +5,10 @@
 #include "types.h"
 
 extern void obj_uv_clear( void *obj ) ;
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 extern void str_put( Float x, Float y, Float z, Uint32 col, char *str ) ;
 extern void num_comma_set( int num, char *buf ) ;
 extern int str_num_get( char *str ) ;

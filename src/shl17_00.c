@@ -289,7 +289,7 @@ static void shl17_00_curve( PLAYER_WORK *ew )
 			x = lv_y[PL17_LW( ew->master_w )->beam_lv[0]] ;
 			x += n ;
 			if( ew->master_w->pl_new_lvbt & KEY_UP ) y = x ;
-			else if( ew->master_w->pl_new_lvbt & KEY_DOWN ){ if( 0 ) x = x ; y = -x ; }
+			else if( ew->master_w->pl_new_lvbt & KEY_DOWN ){ if( 0 ) x = x ; y = -x ; }	/* nothing done: it keeps the two arms apart */
 			else y = ( n & 1 ) ? x : -x ;
 			if( !ew->routine_3 ) ew->spd.y = y ;
 			cv->step[1] = ( y - ew->spd.y ) / 4.0f ;
@@ -298,7 +298,7 @@ static void shl17_00_curve( PLAYER_WORK *ew )
 			x = lv_y[PL17_LW( ew->master_w )->beam_lv[0]] ;
 			x += n ;
 			if( ew->master_w->pl_new_lvbt & KEY_UP ) y = x ;
-			else if( ew->master_w->pl_new_lvbt & KEY_DOWN ){ if( 0 ) x = x ; y = -x ; }
+			else if( ew->master_w->pl_new_lvbt & KEY_DOWN ){ if( 0 ) x = x ; y = -x ; }	/* nothing done: it keeps the two arms apart */
 			else y = ( n & 1 ) ? x : -x ;
 			if( !ew->routine_3 ){
 				ew->routine_3 = 1 ;
@@ -312,7 +312,7 @@ static void shl17_00_curve( PLAYER_WORK *ew )
 		ew->acc.y += cv->step[3] ;
 		den = ( x = ew->spd.x ) * x * x - ( x + ( y = ew->acc.x ) ) * x * x * 1.5f + 3.0f * ( x * x * y ) ;
 		cv->a = ew->spd.y / den ;
-		if( 0 ) cv->a = x + y * y * y * y * y * y ;
+		if( 0 ) cv->a = x + y * y * y * y * y * y ;	/* left out of the build */
 		cv->b = -( cv->a * ( ew->spd.x + ew->acc.x ) * 1.5f ) ;
 		cv->c = cv->a * ew->spd.x * ew->acc.x * 3.0f ;
 		ew->timer1 ++ ;

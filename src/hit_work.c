@@ -232,7 +232,7 @@ void disp_prio_set( PLAYER_WORK *w )
 			}
 		}
 	}
-	if( 0 ) ew->sub_prio ;
+	if( 0 ) ew->sub_prio ;	/* left out of the build */
 }
 
 /****************************************************************/

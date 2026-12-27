@@ -3,12 +3,7 @@ at01_ef0	at01_ef0_main	t = at01_ef0_time_tbl[m] - at01_ef0_time_tbl[n] ;	t = ( m
 at01_ef0	at01_ef0_main	to = &at01_ef0_rot_tbl[m] ;	to = m < 49 ? &at01_ef0_rot_tbl[m] : &at01_ef1_pos_tbl0[0] ;	1
 start_demo	-	extern void st_demo_ef0_set( void );	extern void st_demo_ef0_set( int no );	1
 start_demo	st_demo_init	st_demo_ef0_set() ;	st_demo_ef0_set( SH4(scr_work) ) ;	1
-set06_04	-	extern void land_big_ef_set( VEC3 *pos, int big ) ;	extern void land_big_ef_set( VEC3 *pos, Sint8 no ) ;	1
-s_pl28	-	extern PLAYER_WORK *shl28_00_set( PLAYER_WORK *pl_w, int no );	extern PLAYER_WORK *shl28_00_set( PLAYER_WORK *pl_w, Uint8 type );	1
 s_pl2c	-	extern PLAYER_WORK *pls2c_01_set2( PLAYER_WORK *pl_w, int type, int kind ) ;	extern PLAYER_WORK *pls2c_01_set2( PLAYER_WORK *pl_w, Uint8 type, Uint8 kind ) ;	1
-pl_team	-	extern int dbg_flag_ck( int a, int b ) ;	extern int dbg_flag_ck( Sint8 col, Sint8 row ) ;	1
-tex_load	-	extern void load_side_set( int side );	extern void load_side_set( Uint8 side );	1
-shl30_01	-	extern void pls30_00_set( PLAYER_WORK *pl_w, PLAYER_WORK *w, int no );	extern void pls30_00_set( PLAYER_WORK *pl_w, PLAYER_WORK *w, Uint8 type );	1
 shl0b_01	-	#define PL_CHAR_SET2_OLD		1
 shl34_00	-	#define PL_CHAR_SET2_OLD		1
 em_script	-	#include "pl_act_old.h"	#include "pl_act.h"	1

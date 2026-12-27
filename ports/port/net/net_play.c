@@ -128,6 +128,15 @@ static int limited;         /* GekkoNet's limited saving, as both sides agreed *
 static int want_limited;    /* this side's wish */
 static int lockstep;        /* no rollback: each frame waits for the other side's input (a prediction window of 0) */
 static double ping_ms = -1;
+/* the joining side's pings before a delay-based match, whose delay stays as picked: their median, which a packet or
+   two held up on the way (Wi-Fi) can't move */
+#define JOIN_PINGS 7
+#define JOIN_PING_GAP 80            /* ms between them */
+#define JOIN_PINGS_MOST 1500        /* ms for all of them: what's in by then decides */
+static double join_pings[JOIN_PINGS];
+static uint32_t join_times[JOIN_PINGS];     /* the hellos' times, as a packet can come twice */
+static int join_pings_n;
+static double join_pings_from;
 static int finding;         /* joining "lan": the first host on this network that answers */
 static int other_version;   /* a game or a player on this network runs another version (which, never said) */
 static unsigned short lan_port = LAN_PORT;
@@ -146,6 +155,7 @@ static uint64_t build;      /* the game's code (port/tools/game_id.py): the same
 static GekkoSession* gs;
 static GekkoNetAdapter* sock;
 static int local, booted, started, over;
+static int no_goodbye;          /* the other side left or went quiet: nobody to say it to */
 static int test_desync;     /* MVC2_NET_TEST_DESYNC=frame: left held on this side alone, to test the ending */
 static unsigned next;       /* the session's next frame */
 static unsigned coin_for = (unsigned)-1;    /* the frame whose input the session took last */
@@ -297,6 +307,7 @@ typedef struct {
 #define STATS_SIZE 7            /* and each side's delay and rollback, twice a second, for the players to see */
 #define STATS_EACH 500
 #define LEAVE_MS 450
+#define LAST_WORD_MS 100        /* before it, when this side stops the match: its last sum or data, so the other sees why */
 static uint64_t data_mine, data_theirs;
 static int data_have, data_acked, data_owed, data_agreed;
 static double data_last;
@@ -304,6 +315,10 @@ static int back_now, back_most;     /* frames shown on a guess: the most in this
 static int their_delay = -1, their_back = -1;
 static double stats_last;
 static char over_text[160];
+static const char* over_why;            /* the same in a word, for the server's log; NULL when the other side left */
+static const char* ended_why;           /* and once the session is let go, till net_end_why */
+static int ended_s;
+enum { ENDED_MOST = 22200 };            /* the most seconds the server takes */
 
 /* net_share's pieces: a slot and a number, which counts the slot's pieces, then the bytes. The other side answers with
    the slot and the number. One goes out every SHARE_EACH ms at most, and one never answered is given up */
@@ -444,7 +459,8 @@ static int header(unsigned char* p, int type) {
     return 5;
 }
 
-/* answers to anyone not yet the peer: four a second to one address, and for refusals twenty a second in all, so that
+/* answers to anyone not yet the peer: four a second to one address (welcomes up to twenty, for the joining side's
+   pings), and for refusals twenty a second in all, so that
    spoofed packets can't turn the game into a flood. Welcomes and LAN answers have no cap in all (each is no longer
    than its question, and the host keeps nothing), so a flood can't keep a real one out. */
 typedef struct {
@@ -453,10 +469,11 @@ typedef struct {
         double last;
     } seen[16];
     double second;
-    int in_second, most;
+    int in_second, most, gap;   /* gap: ms between two to one address */
 } ANSWERS;
 
-static ANSWERS welcomes = { .most = 0 }, refusals = { .most = 20 }, heres = { .most = 0 };
+static ANSWERS welcomes = { .most = 0, .gap = 50 }, refusals = { .most = 20, .gap = 250 },
+               heres = { .most = 0, .gap = 250 };
 
 static int answer_ok(ANSWERS* a, const char* to) {
     double t = now_ms();
@@ -471,7 +488,7 @@ static int answer_ok(ANSWERS* a, const char* to) {
     for (i = 0; i < 16 && strcmp(a->seen[i].at, to) != 0; i++) {
         old = a->seen[i].last < a->seen[old].last ? i : old;
     }
-    if (i < 16 && t - a->seen[i].last < 250) {
+    if (i < 16 && t - a->seen[i].last < a->gap) {
         return 0;
     }
     i = i < 16 ? i : old;
@@ -740,6 +757,36 @@ static void refuse_maybe(const char* why) {
     }
 }
 
+static void join_ping(uint32_t time) {
+    double sorted[JOIN_PINGS], v = (double)((uint32_t)now_ms() + time_base - time);
+    int i, k;
+    for (i = 0; i < join_pings_n; i++) {
+        if (join_times[i] == time) {
+            return;
+        }
+    }
+    if (join_pings_n >= JOIN_PINGS) {
+        return;
+    }
+    join_times[join_pings_n] = time;
+    join_pings[join_pings_n++] = v;
+    for (i = 0; i < join_pings_n; i++) {
+        for (k = i; k > 0 && sorted[k - 1] > join_pings[i]; k--) {
+            sorted[k] = sorted[k - 1];
+        }
+        sorted[k] = join_pings[i];
+    }
+    ping_ms = sorted[(join_pings_n - 1) / 2];
+}
+
+/* a later welcome from the same host, for its ping alone */
+static void got_welcome_again(const unsigned char* p, int n) {
+    if (n == WELCOME_SIZE && memcmp(p + 38, nonce, 8) == 0 && mac_ok(p, WELCOME_MAC, keys.mac_hj) &&
+        (uint32_t)now_ms() + time_base - get32(p + 33) < 5000) {
+        join_ping(get32(p + 33));
+    }
+}
+
 /* the host's settings, each checked, and none past this side's own */
 static void got_welcome(const unsigned char* p, int n) {
     int64_t clock;
@@ -771,7 +818,8 @@ static void got_welcome(const unsigned char* p, int n) {
     shared.country = p[37];
     shared.auto_delay = p[54];
     welcome_time = get32(p + 33);
-    ping_ms = (double)((uint32_t)now_ms() + time_base - welcome_time);
+    join_ping(welcome_time);
+    join_pings_from = now_ms();
     if (!game_take(shared.dc)) {
         snprintf(refused, sizeof refused, "The host plays the %s version, whose data isn't here.",
                  shared.dc ? "Dreamcast" : "arcade");
@@ -959,6 +1007,8 @@ static void handle(const GekkoNetResult* r) {
         refuse_maybe(DIFFERENT);    /* an older release's: words, not a code */
     } else if (p[4] == M_WELCOME && !welcomed && refused[0] == 0) {
         got_welcome(p, n);
+    } else if (p[4] == M_WELCOME && welcomed && !ready) {
+        got_welcome_again(p, n);
     } else if (p[4] == M_GO && ready && !go && n == GO_SIZE && memcmp(p + 5, token, TOKEN_SIZE) == 0 &&
                mac_ok(p, GO_MAC, keys.mac_hj) && p[21] <= 10 && p[21] >= shared.delay && got_image(p + 13)) {
         shared.delay = p[21];
@@ -1481,11 +1531,12 @@ int net_start(const NET_FRONT* f) {
             }
             continue;
         }
-        if (role == JOIN && welcomed && !ready) {
+        if (role == JOIN && welcomed && !ready &&
+            (shared.window != 0 || join_pings_n == JOIN_PINGS || t - join_pings_from > JOIN_PINGS_MOST)) {
             ready = 1;
             last = 0;
         }
-        if (role == JOIN && (!welcomed || ready) && t - last > 250) {
+        if (role == JOIN && t - last > (welcomed && !ready ? JOIN_PING_GAP : 250)) {
             unsigned char p[HELLO_SIZE > READY_SIZE ? HELLO_SIZE : READY_SIZE];
             hello_make(p, ready ? M_READY : M_HELLO, ready ? welcome_time : (uint32_t)t + time_base);
             if (ready) {
@@ -1494,8 +1545,8 @@ int net_start(const NET_FRONT* f) {
                 put_image(p + 84);
                 mac_put(p, READY_MAC, keys.mac_jh);
             }
-            send_to(!ready && peer_too[0] != 0 && (too ^= 1) ? peer_too : peer, p, ready ? READY_SIZE : HELLO_SIZE);
-            if (!ready && near_port != 0) {
+            send_to(!welcomed && peer_too[0] != 0 && (too ^= 1) ? peer_too : peer, p, ready ? READY_SIZE : HELLO_SIZE);
+            if (!welcomed && near_port != 0) {
                 net_udp_broadcast_all(p, HELLO_SIZE, near_port);
             }
             last = t;
@@ -1526,6 +1577,13 @@ int net_start(const NET_FRONT* f) {
              delay, window, shared.rate / 1000.0);
     if (ping_ms >= 0) {
         host_log("netplay: ping %.0f ms", ping_ms);
+        if (join_pings_n > 1) {
+            char all[JOIN_PINGS * 8] = "";
+            for (int i = 0; i < join_pings_n; i++) {
+                snprintf(all + strlen(all), sizeof all - strlen(all), " %.0f", join_pings[i] < 99999 ? join_pings[i] : 99999);
+            }
+            host_log("netplay: the median of%s", all);
+        }
     }
     snprintf(title, sizeof title, "%s: netplay, player %d, %s", game_title(), role == HOST ? 1 : 2,
              !lockstep ? "rollback" : asked_lockstep ? "no rollback" : "no rollback (the other player's choice)");
@@ -1632,6 +1690,21 @@ static void timed(double* total, double* most, double t0) {
     }
 }
 
+/* the other side's data isn't this side's: the match can't go on */
+static int data_differs(void) {
+    if (!data_have || data_theirs == data_mine) {
+        return 0;
+    }
+    snprintf(over_text, sizeof over_text, "%s", data_mine == 0 || data_theirs == 0
+             ? "One side's game data could not be read."
+             : "The two sides' game data differ (another dump or version of the ROM or disc).");
+    host_log("netplay: the data differs: %016llX here, %016llX there", (unsigned long long)data_mine,
+             (unsigned long long)data_theirs);
+    over_why = "differs";
+    over = 1;
+    return 1;
+}
+
 /* the session's events since the last look: an update starts its list again, a poll between frames adds to it */
 static int events_seen;
 
@@ -1645,7 +1718,10 @@ static int session_events(void) {
             break;
         case GekkoPlayerDisconnected:
             host_log("netplay: player %d left", se[i]->data.disconnected.handle + 1);
-            over = 1;
+            if (over_why == NULL && !data_differs() && started && now_ms() - shown_at > 1000) {
+                over_why = "lost";      /* gone quiet first: it never said it was leaving */
+            }
+            over = no_goodbye = 1;
             break;
         case GekkoSessionStarted:
             host_log("netplay: started");
@@ -1661,9 +1737,10 @@ static int session_events(void) {
             if (st.first_desync < 0) {
                 st.first_desync = se[i]->data.desynced.frame;
             }
-            if (role != STRESS && !over) {
+            if (role != STRESS && over_why == NULL) {
                 /* the two games no longer the same: played on, each side would see another match */
                 snprintf(over_text, sizeof over_text, "The two games went out of step, so the match was stopped.");
+                over_why = "desync";
                 over = 1;
             }
             break;
@@ -1675,16 +1752,18 @@ static int session_events(void) {
     return n;
 }
 
+static void send_data(void) {
+    unsigned char p[DATA_SIZE];
+    int k = header(p, M_DATA);
+    put64(p + k, data_mine), k += 8;
+    p[k++] = (unsigned char)(data_have | (data_have && data_acked) << 1);   /* have theirs; done */
+    seal_to(peer, p, k);
+}
+
 /* each side's data sent until both have the other's; 0 when they differ */
 static int check_data(void) {
     double t = now_ms();
-    if (data_have && data_theirs != data_mine) {
-        snprintf(over_text, sizeof over_text, "%s", data_mine == 0 || data_theirs == 0
-                 ? "One side's game data could not be read."
-                 : "The two sides' game data differ (another dump or version of the ROM or disc).");
-        host_log("netplay: the data differs: %016llX here, %016llX there", (unsigned long long)data_mine,
-                 (unsigned long long)data_theirs);
-        over = 1;
+    if (data_differs()) {
         return 0;
     }
     if (data_have && data_acked && !data_agreed) {
@@ -1693,11 +1772,7 @@ static int check_data(void) {
     }
     if ((!(data_have && data_acked) || data_owed) && t - data_last > 250) {
         data_owed = 0;
-        unsigned char p[DATA_SIZE];
-        int k = header(p, M_DATA);
-        put64(p + k, data_mine), k += 8;
-        p[k++] = (unsigned char)(data_have | (data_have && data_acked) << 1);   /* have theirs; done */
-        seal_to(peer, p, k);
+        send_data();
         data_last = t;
     }
     return 1;
@@ -1810,6 +1885,7 @@ int net_frame(HOST_INPUT* in, int test_run) {
         naomi_run_frame();
         booted = 1;
         if (!start_session()) {
+            over_why = "failed";
             over = 1;
         }
         return 1;
@@ -1933,6 +2009,7 @@ int net_frame(HOST_INPUT* in, int test_run) {
             st.saved_top = f > st.saved_top ? f : st.saved_top;
             timed(&st.save_ms, &st.save_most, t0);
         } else if (e->type == GekkoLoadEvent && lockstep && role != STRESS) {
+            over_why = "failed";
             over = 1;       /* delay-based play keeps no state to load */
         } else if (e->type == GekkoLoadEvent) {
             const STATE* s = (const STATE*)e->data.load.state;
@@ -1944,6 +2021,7 @@ int net_frame(HOST_INPUT* in, int test_run) {
                 if (!over) {
                     snprintf(over_text, sizeof over_text, "This side couldn't go back to fix a frame, so the match "
                              "was stopped.");
+                    over_why = "failed";
                     over = 1;
                 }
                 break;
@@ -2024,7 +2102,8 @@ int net_frame(HOST_INPUT* in, int test_run) {
         if (started ? t - shown_at > SILENT_MOST : t - session_at > START_MOST) {
             snprintf(over_text, sizeof over_text, "The connection to the other player was lost.");
             host_log("netplay: %s", started ? "no frame for 10 s" : "not started in 60 s");
-            over = 1;
+            over_why = started ? "lost" : "never";
+            over = no_goodbye = 1;
         }
     }
     return shown;
@@ -2040,15 +2119,16 @@ void net_poll(void) {
 }
 
 /* for a front whose frames can take any time (the PC's): GekkoNet's frames ahead (each side's half of the gap,
-   averaged), as frames up to 10% longer when ahead or shorter when behind, from a quarter frame on. It keeps the
-   gap near none, so a front that can only leave frames out (net_slow) seldom has to. */
+   averaged), as frames up to 5% longer when ahead or shorter when behind, from a quarter frame on. It keeps the
+   gap near none, so a front that can only leave frames out (net_slow) seldom has to. The sound's pitch goes with it:
+   5% is less than a semitone. */
 double net_pace(void) {
     float ahead;
     if (gs == NULL || role == STRESS || !started) {
         return 0;
     }
     ahead = gekko_frames_ahead(gs);
-    ahead = ahead > 4 ? 4 : ahead < -4 ? -4 : ahead;
+    ahead = ahead > 2 ? 2 : ahead < -2 ? -2 : ahead;
     return ahead >= 0.25f || ahead <= -0.25f ? 0.025 * ahead : 0;
 }
 
@@ -2253,6 +2333,18 @@ const char* net_over_text(void) {
     return text;
 }
 
+static void poll_for(double ms, int data) {
+    double t = now_ms(), until = t + ms, next_data = t;
+    for (; t < until; t = now_ms()) {
+        if (data && t >= next_data) {
+            send_data();
+            next_data = t + 30;
+        }
+        gekko_network_poll(gs);
+        front->sleep_ms(5);
+    }
+}
+
 void net_report(void) {
     GekkoRollbackStats r;
     char more[48] = "";
@@ -2330,14 +2422,15 @@ void net_report(void) {
         fclose(frames_file);
         frames_file = NULL;
     }
-    if (role != STRESS && !over) {
+    if (role != STRESS && !no_goodbye) {
         /* the other side told now, not at its timeout: a few times, as a packet may be lost */
-        double until = now_ms() + LEAVE_MS;
-        gekko_disconnect_actor(gs, local);
-        while (now_ms() < until) {
-            gekko_network_poll(gs);
-            front->sleep_ms(5);
+        int differs = over_why != NULL && strcmp(over_why, "differs") == 0;
+        if (over_why != NULL) {
+            /* other data: sent again all the while, or a burst of lost packets would leave the other side waiting */
+            poll_for(differs ? LEAVE_MS : LAST_WORD_MS, differs);
         }
+        gekko_disconnect_actor(gs, local);
+        poll_for(LEAVE_MS, 0);
     }
     if (relayed) {
         relay_close();
@@ -2352,6 +2445,24 @@ void net_report(void) {
     crypto_wipe(own_secret, sizeof own_secret);
 }
 
+/* how the session ends, noted while it's still there */
+static void end_note(void) {
+    if (role != OFF && role != STRESS) {
+        ended_why = over_why != NULL ? over_why : !started ? "never" : over ? "left" : "quit";
+        ended_s = (int)((st.last_ms - st.first_ms) / 1000);
+        ended_s = ended_s > ENDED_MOST ? ENDED_MOST : ended_s;
+    }
+}
+
+const char* net_end_why(int* seconds) {
+    const char* why;
+    end_note();
+    why = ended_why != NULL ? ended_why : "never";
+    *seconds = ended_why != NULL ? ended_s : 0;
+    ended_why = NULL;
+    return why;
+}
+
 /* a session over (after net_report) or one that never started: what it held let go and this side as before it, so
    that another can start. The front starts the game again after it, which puts the board's netplay settings back */
 void net_close(void) {
@@ -2360,6 +2471,7 @@ void net_close(void) {
     if (gs != NULL) {
         net_report();
     }
+    end_note();
     if (relayed) {
         relay_close();
     }
@@ -2392,6 +2504,7 @@ void net_close(void) {
     lane_at[0] = 0;
     crypto_wipe(lane_ticket, sizeof lane_ticket);
     peer[0] = peer_too[0] = stun_to[0] = code_text[0] = punch_to[0] = refused[0] = refused_maybe[0] = over_text[0] = 0;
+    over_why = NULL;
     finding = relayed = laned = turned = lane_said = limited = lockstep = 0;
     other_version = 0;
     near_port = 0, lan_port = LAN_PORT;
@@ -2400,6 +2513,7 @@ void net_close(void) {
     share_last = 0;
     share_begun = 0;
     ping_ms = -1;
+    join_pings_n = 0;
     fight_step = -1;
     auto_lower = auto_first = 0;
     stop_newest = -1, stop_since = 0;
@@ -2408,7 +2522,7 @@ void net_close(void) {
     stun_last = 0;
     rolling_sum = 0;
     peer_catches_up = 0;
-    local = booted = started = over = 0;
+    local = booted = started = over = no_goodbye = 0;
     next = 0;
     cut_from = 0;
     coin_for = (unsigned)-1, coin_left = 0;

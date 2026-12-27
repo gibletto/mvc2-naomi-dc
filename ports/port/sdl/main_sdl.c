@@ -352,6 +352,10 @@ static void pace_init(void) {
     snd_set_rate(frame_rate);
 }
 
+double pace_part(void) {
+    return frame_rate > 0 ? pace_slow : 0;
+}
+
 /* sleep most of the way, then spin the last 2 ms; 1 when the frame is a whole frame late (behind after a stall) */
 static int pace(void) {
     double freq = (double)SDL_GetPerformanceFrequency(), step, now;
@@ -369,6 +373,9 @@ static int pace(void) {
         now = (double)SDL_GetPerformanceCounter();
         if (next_at == 0 || now > next_at + step * (holds_only() ? 1 : 30)) {
             next_at = now;  /* after a stall, don't catch up (up to half a second, unless it holds only) */
+        }
+        if (now > next_at && pace_slow > 0) {
+            next_at = now;  /* ahead of the other side: nothing more to make up */
         }
     } else {
         step = sync_step > 0 ? sync_step : freq / frame_rate;
@@ -2195,7 +2202,12 @@ int main(int argc, char** argv) {
             if (net_over()) {
                 if (!test_run) {
                     if (!net_left_lobby()) {
-                        net_said(net_over_text(), net_ui);
+                        /* let go first, or the other side waits till this one has read it */
+                        char why[320];
+                        snprintf(why, sizeof why, "%s", net_over_text());
+                        net_close();
+                        lobby_meet_cut();       /* and why is kept, should the game be closed at the message */
+                        net_said(why, net_ui);
                     }
                     if (net_ui && !net_quit_asked()) {
                         quit |= !session_end();
@@ -2248,9 +2260,14 @@ int main(int argc, char** argv) {
 #endif
     save_window();
 #ifdef MVC2_NETPLAY
+    lobby_meet_cut();       /* closed in a match: into the file before the goodbye, which takes a moment */
     net_report();
     if (net_fixed) {
         host_log("netplay: %d frames left out and %d run extra to keep in step (MVC2_NET_FIXED)", net_held, net_extra);
+    }
+    if (lobby_meeting()) {      /* closed in a match: the server hears why at the next start */
+        net_close();
+        lobby_meet_end();
     }
 #endif
     diag_at(DIAG_EXIT);

@@ -180,8 +180,8 @@ int nlObjPutSetGarbagedTexture_Sub( NLOBJ *obj, NLthd *thd, int gi )
 		return 0;
 	}
 	after = ( Uint8 * )&obj->mesh;
-	if( 0 ) garbaged = ( int )obj;
-	if( 0 ) garbaged = ( int )obj + ( int )thd;
+	if( 0 ) garbaged = ( int )obj;	/* left out of the build */
+	if( 0 ) garbaged = ( int )obj + ( int )thd;	/* left out of the build */
 	while( 1 ){
 		mesh = ( NLMESH * )after;
 		tex = mesh->texno;
@@ -199,7 +199,7 @@ int nlObjPutSetGarbagedTexture_Sub( NLOBJ *obj, NLthd *thd, int gi )
 			}
 		}
 		keep = mesh->tex & TEX_PALETTE_MASK;
-		if( 0 ) ctrl = 0;
+		if( 0 ) ctrl = 0;	/* left out of the build */
 		if( tex >= 0 ){
 			nlSetTextureParameter( mesh, tex );
 		}else{
@@ -228,22 +228,21 @@ int nlObjPutFreeTextureOnce_Sub( NLOBJ *obj, NLthd *thd, int gi )
 {
 	NLMESH *mesh;
 	Uint8 *after;
-	int has_thd;
 	Uint32 ctrl;
-	Sint32 tex, err, fmt, idx;
+	Sint32 no, tex, err, fmt, idx;
 	int ret = 0;
 
 	if( obj->flag < 0 || obj->mesh.pcw == 0 ){
 		return 0;
 	}
-	if( 1 ) has_thd = ( thd != 0 ); else has_thd = nl_texture_param[0].use;
-	if( 1 ) after = ( Uint8 * )&obj->mesh; else after = ( Uint8 * )obj;
-	do{
+	after = ( Uint8 * )&obj->mesh;
+	while( 1 ){
 		mesh = ( NLMESH * )after;
-		tex = mesh->texno;
+		no = mesh->texno;
 		after = mesh->vtx;
-		if( tex >= 0 ){
-			if( gi && has_thd ){
+		if( no >= 0 ){
+			tex = no;
+			if( gi && thd != 0 ){
 				tex = thd[tex].globl_index;
 			}
 			tex = nl_txt_ofs + tex;
@@ -259,7 +258,7 @@ int nlObjPutFreeTextureOnce_Sub( NLOBJ *obj, NLthd *thd, int gi )
 					}
 					nl_texture_param[idx].use = 0;
 					nl_texture_param[idx].index = -1;
-					if( 1 ) nlCommonTextureClearTextureIndex( idx ); else has_thd = idx;
+					nlCommonTextureClearTextureIndex( idx );
 					nl_texture_loadflag[tex].index = -1;
 				}
 			}
@@ -270,9 +269,10 @@ int nlObjPutFreeTextureOnce_Sub( NLOBJ *obj, NLthd *thd, int gi )
 				nlFreePalette( mesh->palno );
 			}
 		}
-		after += mesh->len;
+		after = after + mesh->len;
 		ctrl = ( ( NLMESH * )after )->pcw;
-	}while( ctrl != 0 );
+		if( ctrl == 0 ) break;
+	}
 	return ret;
 }
 

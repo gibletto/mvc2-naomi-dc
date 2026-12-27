@@ -17,7 +17,7 @@
 #define SHL36_03_EM( w )	( ( PLAYER_WORK * )( w )->work1 )
 
 /* the grab's end: no is 0 when it flew far enough, 1 when it missed, 2 when it let go */
-extern void pls36_02_set( PLAYER_WORK *w, Uint8 no );
+extern PLAYER_WORK *pls36_02_set( PLAYER_WORK *w, Uint16 no );
 
 static void shl36_03_main( PLAYER_WORK *ew );
 

@@ -44,7 +44,7 @@ extern void pl_data_no_init( int side ) ;
 extern void pl_sound_load( void ) ;
 extern void rand_pic_set( void ) ;
 extern void RndInit( void ) ;
-extern void nlRandomSeed( int seed ) ;
+extern void nlRandomSeed( Uint32 seed ) ;
 extern void load_stop( void ) ;
 extern void fight_load_start( int no ) ;
 extern void Vib_stop( void ) ;

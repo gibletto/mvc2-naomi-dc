@@ -91,13 +91,15 @@ em_script	walk_pos	1/1	r
 em_script	walk_pos_y	1/1	r
 em_script	walk_dist_set	1/1	r
 em_script	dash_em	1/1	r
-font_str	log_disp	2/5	r	merged
-font_str	log_disp	3/5	r	merged
+font_str	log_disp	2/7	r	merged
+font_str	log_disp	3/7	r	merged
 font_str	str_put	2/2	r
 font_str	str_put2	2/2	r
-font_str	log_disp	1/5	r
-font_str	log_disp	4/5	r
-font_str	log_disp	5/5	r
+font_str	log_disp	1/7	r
+font_str	log_disp	4/7	r
+font_str	log_disp	5/7	r
+font_str	log_disp	6/7	r
+font_str	log_disp	7/7	r
 halo_ef	halo_ring_main	1/1	r
 halo_ef	halo_glow_main	1/3	r
 halo_ef	halo_glow_main	2/3	r

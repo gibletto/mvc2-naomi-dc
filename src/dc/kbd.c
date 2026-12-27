@@ -1187,9 +1187,11 @@ int kb_cmd( int code )
 		}
 		break ;
 	case KB_CMD + 37 :
-		for( i = 0 ; i < sizeof( small ) / sizeof( small[0] ) ; i ++ ){
+		i = 0 ;
+		while( i < sizeof( small ) / sizeof( small[0] ) ){
 			if( ( Uint16 )kb_edit.ch[kb_edit.pos - 1].code.w == small[i] ) kb_edit.ch[kb_edit.pos - 1].code.w -- ;
 			else if( ( Uint16 )kb_edit.ch[kb_edit.pos - 1].code.w == small[i] - 1 ) kb_edit.ch[kb_edit.pos - 1].code.w ++ ;
+			i ++ ;
 		}
 		if( ( Uint16 )kb_edit.ch[kb_edit.pos - 1].code.w == 0x834a ) kb_edit.ch[kb_edit.pos - 1].code.w = 0x8395 ;
 		else if( ( Uint16 )kb_edit.ch[kb_edit.pos - 1].code.w == 0x8395 ) kb_edit.ch[kb_edit.pos - 1].code.w = 0x834a ;
@@ -1234,7 +1236,7 @@ int kb_cmd( int code )
 		} else {
 			kb_cmd( KB_CMD + 2 ) ;
 		}
-		if( 1 ) na_req( 4 ) ;	/* the ROM's shared kb_func_key call needs the test */
+		na_req( 4 ) ;
 		break ;
 	case KB_CMD + 44 :
 		if( kb_fix_pos() >= 0 && !kb_edit.henkan_flag ){

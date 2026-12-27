@@ -47,9 +47,56 @@ static void say(int x, int y, const char* s, uint32_t color) {
     menu_text(dst, dst_w, dst_h, x, y, tr(s), color, SCALE);
 }
 
+/* where a phrase of s ends, the last one before at: bytes, without its mark; or 0 */
+static size_t phrase(const char* s, size_t at) {
+    static const char* const marks[] = { ", ", ": ", ". ", " (", "、", "。", "：", "（" };
+    int i;
+    while (at > 0) {
+        at--;
+        for (i = 0; i < (int)(sizeof marks / sizeof marks[0]); i++) {
+            if (strncmp(s + at, marks[i], strlen(marks[i])) == 0) {
+                return at;
+            }
+        }
+    }
+    return 0;
+}
+
+/* the note over the lobby, on its one line: a longer one ends at its last phrase that fits, or else between words */
+static void say_note(void) {
+    char s[200];
+    int most = dst_w - LEFT - 14;
+    size_t n;
+    snprintf(s, sizeof s, "%s", tr(tr_said(lobby_note())));
+    if (menu_width(s, SCALE) > most) {
+        n = phrase(s, (size_t)menu_clip(s, most, SCALE) + 1);
+        if (n > 0) {
+            s[n] = 0;
+        } else {
+            n = (size_t)menu_fit(s, most - 3 * CW, SCALE);
+            snprintf(s + n, sizeof s - n, "...");
+        }
+    }
+    menu_text(dst, dst_w, dst_h, LEFT, 48, s, LOOK_WARN, SCALE);
+}
+
 static void middle(int y, const char* s, uint32_t color, int scale) {
     s = tr(s);
     menu_text(dst, dst_w, dst_h, (dst_w - menu_width(s, scale) + scale) / 2, y, s, color, scale);
+}
+
+/* the note with the screen to itself: whole, on as many lines as it takes */
+static void say_failed(int y) {
+    const char* s = tr(tr_said(lobby_note()));
+    while (*s != 0) {
+        char one[400];
+        int n = menu_fit(s, dst_w - 2 * 14, SCALE);
+        snprintf(one, sizeof one, "%.*s", n, s);
+        menu_text(dst, dst_w, dst_h, (dst_w - menu_width(one, SCALE) + SCALE) / 2, y, one, LOOK_WARN, SCALE);
+        for (s += n; *s == ' '; s++) {
+        }
+        y += ROW_H;
+    }
 }
 
 /* a player's name: as it is, even when it's one of the menus' words */
@@ -716,7 +763,7 @@ void lobby_view_draw(uint32_t* frame, int w, int h, double now_ms) {
         return;
     }
     if (lobby_note()[0] != 0 && state != LOBBY_FAILED) {
-        say(LEFT, 48, tr_said(lobby_note()), LOOK_WARN);
+        say_note();
     }
     if (state == LOBBY_CODE) {
         draw_code();
@@ -735,7 +782,7 @@ void lobby_view_draw(uint32_t* frame, int w, int h, double now_ms) {
             draw_list();
         }
     } else if (state == LOBBY_FAILED) {
-        middle(210, tr_said(lobby_note()), LOOK_WARN, SCALE);
+        say_failed(210);
         hint(OK " TRY AGAIN   " BACK " BACK");
     } else {
         middle(210, state == LOBBY_MATCHED ? "STARTING" : "CONNECTING", LOOK_VALUE, SCALE);

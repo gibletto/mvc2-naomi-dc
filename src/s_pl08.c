@@ -2287,19 +2287,16 @@ static void maelstrom_dir_set( PLAYER_WORK *pl_w )
 	dir = -8 ;
 	ofs = -4 ;
 	if( !pl_w->target_w->pl_dir ){
-		if( pl_w->pos.x >= pl_w->target_w->pos.x ){
-			dir = 8 ;
-			ofs = 4 ;
-		}
-	} else if( pl_w->pos.x <= pl_w->target_w->pos.x ){
-		if( 1 ){
-			dir = 8 ;
-			ofs = 4 ;
-		} else {
-			dir = 8 ;
-			ofs = 4 ;
-		}
+		if( pl_w->pos.x >= pl_w->target_w->pos.x ) goto right ;
+		goto aim ;
+	} else {
+		if( pl_w->pos.x <= pl_w->target_w->pos.x ) goto right ;
+		goto aim ;
 	}
+right :
+	dir = 8 ;
+	ofs = 4 ;
+aim :
 	dir += 16 ;
 	if( pl_w->target_w->pos.y <= pl_w->pos.y + DOT_Y( 48.0f ) ) dir += ofs ;
 	pl_w->dir = dir ;

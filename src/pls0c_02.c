@@ -237,14 +237,14 @@ static void pls0c_02_char_set( PLAYER_WORK *ew, PLAYER_WORK *pl_w )
 	for( i = 0 ; i < n - 1 ; i ++ ){
 		anm = pls0c_02_char_tbl[ew->id] + 16 ;
 		pl_char_set2( ew, Char_Effect, anm, ew->dir ) ;
-		if( !ew->disp_flag && !shown ){
+		if( !ew->disp_flag && shown == 0 ){
 			ew->disp_flag = 1 ;
 			shown = 1 ;
 		}
 		ew = ew->work_next ;
 	}
-	if( 0 ) ew->id = i ;
-	pl_char_set2( ew, 15, 10, ( ( ew->dir + 2 ) & 31 ) >> 2 ) ;
+	anm = ( ( ew->dir + 2 ) & 31 ) >> 2 ;
+	pl_char_set2( ew, 15, 10, anm ) ;
 	catch_pos_set( ew, ew->catch_w ) ;
 }
 

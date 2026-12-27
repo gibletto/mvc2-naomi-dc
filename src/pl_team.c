@@ -22,7 +22,7 @@ static PLAYER_WORK *pl_list_end ;
 static PLAYER_WORK *pl_list2_top ;	/* those with routine_1 2, run after them */
 static PLAYER_WORK *pl_list2_end ;
 
-extern int dbg_flag_ck( int a, int b ) ;
+extern int dbg_flag_ck( Sint8 a, Sint8 b ) ;
 extern void pl_prio_set( PLAYER_WORK *pl_l, PLAYER_WORK *ef_l ) ;
 extern void pl_push_ck( void ) ;
 extern void vital_red_recover( void ) ;
@@ -171,7 +171,7 @@ static void pl_list_set( void )
 	pl_list_end = end ;
 	if( end ) end->work_next = 0 ;
 	if( pl_list2_end = end2 ) end2->work_next = 0 ;
-	if( 0 ) pl_list_top = 0 ;
+	if( 0 ) pl_list_top = 0 ;	/* left out of the build */
 }
 
 /****************************************************************/

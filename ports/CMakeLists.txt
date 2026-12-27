@@ -685,7 +685,7 @@ target_sources(mvc2_dc PRIVATE ${PORT}/dc/dc_image.c)
 set(CHDR ${PORT}/ext/libchdr)
 file(GLOB CHDR_SOURCES ${CHDR}/src/*.c)
 add_library(mvc2_chdr STATIC ${CHDR_SOURCES} ${CHDR}/deps/lzma-26.02/src/LzmaDec.c ${CHDR}/deps/miniz-3.1.2/miniz.c
-            ${CHDR}/deps/zstd-1.5.7/zstddeclib.c)
+            ${CHDR}/deps/zstd-1.6.0/zstddeclib.c)
 target_compile_definitions(mvc2_chdr PRIVATE MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME
                            WANT_RAW_DATA_SECTOR=0 WANT_SUBCODE=0 VERIFY_BLOCK_CRC=0 LOWRAM_TARGET=0)
 target_compile_options(mvc2_chdr PRIVATE -O2 -w ${HOST_ABI} ${HOST_FLOAT})

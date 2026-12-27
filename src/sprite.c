@@ -331,7 +331,7 @@ int sprite_set_load( PLAYER_WORK *w, int id )
 	dst = SPR_BUFF ;
 	cache_inv( dst, 0x20000 ) ;
 	for( i = 0 ; i < cnt ; i ++ ){
-		if( 0 ) k = used ;
+		if( 0 ) k = used ;	/* left out of the build */
 		adrs = w->spr_adrs ;
 		p = ( Uint16 * )( adrs + ( ( Sint32 * )adrs )[i] ) ;
 		n = *p ;

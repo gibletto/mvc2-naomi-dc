@@ -110,9 +110,7 @@ static void pls36_03_move( PLAYER_WORK *ew, PLAYER_WORK *pl_w )
 	ew->disp_flag = 1 ;
 	ew->prio = pl_w->prio ;
 	ew->pos = pl_w->pos ;
-	if( ef_char_move( ew ) >= 0 ){
-		if( 1 ) ;
-	} else pls36_03_free( ew, pl_w ) ;
+	if( ef_char_move( ew ) < 0 ) goto free ;
 	return ;
 
 circle :
@@ -133,7 +131,9 @@ circle :
 	dir_move( ew, ew->timer1 ) ;
 	ew->dir += 9 ;
 	ew->dir &= 31 ;
-	if( -- ew->timer0 <= 0 ) pls36_03_free( ew, pl_w ) ;
+	if( -- ew->timer0 > 0 ) return ;
+free :
+	pls36_03_free( ew, pl_w ) ;
 }
 
 /*--------------------------------------------------------------*/

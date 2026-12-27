@@ -570,11 +570,26 @@ void mister_gl_draw(void) {
     rd_gl1_end_frame();
 }
 
+static int hold;                    /* refreshes the next swap waits for besides its own */
+
+/* a refresh given up: the next swap waits for one more. A wait by the clock alone lets it go by unseen, and the next
+   two swaps come back sooner: the frame held is made up again */
+void mister_gl_hold(void) {
+    if (opened && vsynced && !piped && hold < 3) {
+        hold++;
+        pnd_swap_interval(1 + hold);
+    }
+}
+
 void mister_gl_swap(void) {
     static unsigned n;
     uint32_t v0 = reg(PND_VBLANKS) & 0xFFFF;
     uint64_t t0 = pipe_log != NULL ? mister_us() : 0;
     pnd_swap();
+    if (hold > 0) {
+        hold = 0;
+        pnd_swap_interval(1);
+    }
     if (pipe_log != NULL) {
         n++;
         log_swap(n, n, began, v0, t0);

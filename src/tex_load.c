@@ -32,7 +32,7 @@ extern void obj_mat_save( int *obj, Float *col );
 extern void obj_mat_load( int *obj, Float *col );
 extern void col_set( void *col, int no, int cnt );
 #ifdef TARGET_DC
-extern void load_side_set( int side );
+extern void load_side_set( Uint8 side );
 extern void load_init2( void );
 extern void load_stop( void );
 extern void pl_data_no_init( int side );
@@ -522,7 +522,7 @@ void tex_load_0e( void )
 #else
 	Uint16 *dst ;
 
-	if( 0 ) *( Uint16 ** )( DM0A_OBJ_ADRS + 0x20 ) = dst ;
+	if( 0 ) *( Uint16 ** )( DM0A_OBJ_ADRS + 0x20 ) = dst ;	/* left out of the build */
 	dst = ( Uint16 * )TEX_ADRS ;
 	if( Sys->cpu_level_type == 0 ){ }	/* tested, and nothing done either way */
 	*( Uint16 ** )( DM0A_OBJ_ADRS + 0x20 ) = dst ;

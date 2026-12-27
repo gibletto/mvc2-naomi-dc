@@ -8,10 +8,10 @@
 #include "effect.h"
 #include "o_sub1.h"
 
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 
 /* where the texture is for each frame, as u and v */
 static const Float dm_ef3_uv_tbl[32] = {

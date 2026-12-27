@@ -272,16 +272,15 @@ Uint8 pl_sjump_set( PLAYER_WORK *pl_w )
 		if( !pl_w->hit_flag ) return 0 ;
 		if( pl_w->hit_flag & HR_GUARD ) return 0 ;
 		if( !( pl_w->pl_sw_new & KEY_UP ) ) return 0 ;
-		if( 1 ) hd = &pl_w->hit_data_tbl[pl_w->atck_no & ATCK_NO_MASK] ;
-		else hd = &pl_w->hit_data_tbl[pl_w->atck_no & ATCK_NO_MASK] ;
-		if( !( hd->hit_flag & BLACK_COMBO ) ){
-			if( hd->power <= 10 ) return 0 ;
-			if( ( ( ( Uint8 )hd->vector + 3 ) & 31 ) > 5 ) return 0 ;
-			em = pl_w->em_w ;
-			if( em->chain_no ) em = pl_w->target_w ;
-			if( em->pl_stance != STANCE_AIR ) return 0 ;
-		}
+		hd = &pl_w->hit_data_tbl[pl_w->atck_no & ATCK_NO_MASK] ;
+		if( hd->hit_flag & BLACK_COMBO ) goto combo ;
+		if( hd->power <= 10 ) return 0 ;
+		if( ( ( ( Uint8 )hd->vector + 3 ) & 31 ) > 5 ) return 0 ;
+		em = pl_w->em_w ;
+		if( em->chain_no ) em = pl_w->target_w ;
+		if( em->pl_stance != STANCE_AIR ) return 0 ;
 	}
+combo :
 	if( vs_sys_work.vs_st < VS_FIGHT ) return 0 ;
 	if( pl_w->pl_stance == STANCE_AIR ) return 0 ;
 	if( pl_w->cg_atck_flag & CG_ATCK_ALL ){
@@ -400,7 +399,7 @@ cpu :
 	if( vs_sys_work.vs_st >= VS_END_WAIT ) return 0 ;
 	if( vs_sys_work.be_cnt[pl_w->pl_no] > 1 ) return 0 ;
 #endif
-	if( 0 ) goto ng ;
+	if( 0 ) goto ng ;	/* left out of the build */
 	if( pl_w->team_ng_timer ) return 0 ;
 	if( vs_sys_w->team_w[pl_w->pl_no][idx]->be_flag ) return 0 ;
 	if( vs_sys_w->team_w[pl_w->pl_no][idx]->vital_red_wait ) return 0 ;

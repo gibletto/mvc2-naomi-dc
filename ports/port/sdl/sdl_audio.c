@@ -582,7 +582,7 @@ static void queue(const int16_t* in, int n, double stretch, int fade_in) {
 static double backstop(double frames) {
     static Uint64 last;
     Uint64 freq = SDL_GetPerformanceFrequency(), now = SDL_GetPerformanceCounter();
-    Uint64 until = last + (Uint64)(freq * snd_base_us() / 1e6);
+    Uint64 until = last + (Uint64)(freq * snd_base_us() * (1.0 + pace_part()) / 1e6);
     if (last != 0 && now < until && frames > target + 2.5) {
         waited++;
         while (now < until && (frames = queued_frames()) > target + 2.5) {
@@ -668,6 +668,9 @@ void sdl_audio_frame(void) {
     level = level < 0 ? frames : level + (frames - level) * 0.05;
     stretch = (target - level) * 0.0025;
     stretch = stretch > 0.005 ? 0.005 : stretch < -0.005 ? -0.005 : stretch;
+    /* netplay's frames, longer or shorter to keep in step with the other side: their sound with them. At its own
+       length the queue would fill, and backstop hold the shorter frames to the device's rate */
+    stretch += pace_part();
     queue(s, n, stretch, fade);
 #ifdef MVC2_SDL3
     SDL_UnlockAudioStream(dev);

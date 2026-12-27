@@ -75,6 +75,8 @@ void net_side(int pl, int* own_delay, int* back);   /* player pl's (0 or 1) dela
                                                        guessed in the last half second; -1 not known yet */
 int net_delay_auto(void);                /* 1: rollback's delay picked from the ping */
 void net_report(void);
+const char* net_end_why(int* seconds);    /* after net_close, once: how the last session ended, as a word for the server
+                                           (lobby_report.h), and how long it was played */
 void net_close(void);                   /* the session over (net_report's counts logged if they weren't), or one that
                                            never started: all let go for another net_start, the game to be started
                                            again */

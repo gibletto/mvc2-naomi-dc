@@ -251,7 +251,7 @@ static void pl_move_fight( PLAYER_WORK *pl_w )
 		pl_w->pl_sw_now &= ( KEY_FORWARD | KEY_BACK ) ;
 		pl_w->pl_sw_old &= ( KEY_FORWARD | KEY_BACK ) ;
 	}
-	if( 1 ) pl_w->change_req = 0 ;
+	if( 1 ) pl_w->change_req = 0 ;	/* always so: the else is left out of the build */
 	else if( pl_w->cpu_flag ) em_play( pl_w ) ;
 	pl_wait_com_ck( pl_w ) ;
 	if( pl_w->delay_flag ) pl_delay_hyper_ck( pl_w ) ;

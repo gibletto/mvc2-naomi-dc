@@ -6,7 +6,7 @@
 #include "work.h"
 #include "select.h"
 
-extern void face_tex_set( Sint32 no );
+extern void face_tex_set( int no );
 extern void sel_dummy_1( PLAYER_WORK *w );
 
 static VEC3 sel_face_pos_tbl[2] = {

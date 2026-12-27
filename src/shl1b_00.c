@@ -861,15 +861,14 @@ static void shl1b_00_11_move( PLAYER_WORK *ew )
 {
 	PLAYER_WORK *pl_w = ew->master_w ;
 
-	if( lw->char_no != pl_w->char_no.w ){
+	if( lw->char_no != ew->master_w->char_no.w ){
 		shl1b_00_end( ew ) ;
 		return ;
 	}
 	ew->pos.x = pl_w->pos.x ;
 	ew->pos.y = pl_w->pos.y ;
 	if( pl_lw->kikoushou_shot_flag ){
-		if( 0 ) pl_char_move( pl_w ) ;
-		else pl_char_move( ew ) ;
+		pl_char_move( ew ) ;
 		return ;
 	}
 	shl1b_00_end( ew ) ;

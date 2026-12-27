@@ -29,7 +29,7 @@ extern void sel_ring_make( void );
 extern void sel_globe_set( void );
 extern void ef05_set_all( void );
 extern void sel_cell_make_all( void );
-extern Sint8 card_side_get( void );
+extern Uint32 card_side_get( void );
 
 extern void point_add( int a );
 extern void face_tex_set( int pl );
@@ -50,10 +50,10 @@ extern void sel_open_make( void );
 extern void scr_demo_set( Uint8 no );
 extern void team_color_set( Sint8 side );
 extern void card_flag_clr( void );
-extern void obj_uv_begin( int *src, void *obj );
+extern int obj_uv_begin( int *src, void *obj );
 extern int obj_uv_next( void );
-extern void obj_uv_get( Float *x, Float *y );
-extern void obj_uv_put( Float *x, Float *y );
+extern int obj_uv_get( Float *x, Float *y );
+extern int obj_uv_put( Float *x, Float *y );
 #ifdef HOST_PORT
 extern int host_unlock ;	/* the host's unlock = all */
 #define ARCADE_CLEAR	( host_unlock || Sys->arcade_clear )
@@ -950,7 +950,7 @@ static void sel_pl_pick_char( PLAYER_WORK *pl_w )
 		face2_tex_set( pl_w->timer1 * 2 + pl_w->pl_index ) ;
 	}
 #ifndef TARGET_DC
-	if( 0 ) sel_w.sel_timer = 1 ;
+	if( 0 ) sel_w.sel_timer = 1 ;	/* left out of the build */
 #endif
 	if( !( sel_sw_on[pl_w->pl_index] & KEY_BUTTON ) ) return ;
 decide :
@@ -1126,7 +1126,7 @@ static void sel_pl_stage( PLAYER_WORK *pl_w )
 {
 	Sint32 x ;
 
-	if( 0 ) stage_no = 0 ;
+	if( 0 ) stage_no = 0 ;	/* left out of the build */
 	if( sel_sw_on[pl_w->pl_index] & KEY_LEFT ) stage_no -- ;
 	if( sel_sw_on[pl_w->pl_index] & KEY_RIGHT ) stage_no ++ ;
 #ifdef TARGET_DC

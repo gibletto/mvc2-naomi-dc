@@ -32,7 +32,7 @@ extern void sound_init( void ) ;
 extern void stereo_set( void ) ;
 extern void mono_set( void ) ;
 extern void file_load( Sint32 no, void *adrs, Sint32 a ) ;
-extern void file_load3( Sint32 no, void *adrs, Sint32 a ) ;
+extern Uint32 file_load3( Sint32 no, void *adrs, Sint32 a ) ;
 extern void kbd_read( void ) ;
 
 extern void dm0c_wall_paper( int no ) ;
@@ -1123,17 +1123,15 @@ int vms_port_first( void )
 	int i ;
 
 	vms_work.cursor_port = -1 ;
-	if( bit = vms_work.card_bit, vms_work.file_flag == 1 ){
-		if( 0 ){	/* a check left out of the build */
-			vms_card_bit_set() ;
-			return bit ;
-		}
+	if( vms_work.file_flag == 1 ){
+		bit = vms_work.card_bit ;
 		if( bit == -1 ) return 0 ;
 		if( bit & ( 1 << vms_work.file_port ) ){
 			vms_work.cursor_port = vms_work.file_port ;
 			return 1 ;
 		}
 	}
+	bit = vms_work.card_bit ;
 	if( bit == -1 ) return 0 ;
 	if( !bit ) return 0 ;
 	i = 0 ;

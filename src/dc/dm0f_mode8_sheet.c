@@ -837,18 +837,18 @@ void dm0f_mode8_score_move( PLAYER_WORK *w )
 		w->disp_flag = w->master_w->disp_flag ;
 		if( !n && !dm0f_mode8_score_ck( w, w->id ) ) w->disp_flag = 0 ;
 		w->obj = obj_dm0f->obj[n + 37] ;
-	} else {
-		sft = w->id * 4 ;
-		if( 0 ) n = rank_sa[0].score ;	/* left out of the build */
-		if( !Sys->r_no_4 ) n = rank_sa[Sys->r_no_6 + w->timer1].score ;
-		else n = rank_score[Sys->r_no_6 + w->timer1].score ;
-		n >>= ( Uint8 )sft ;
-		n &= 15 ;
-		w->disp_flag = 1 ;
-		w->disp_flag = w->master_w->disp_flag ;
-		if( !n && !dm0f_mode8_score_ck( w, w->id ) ) w->disp_flag = 0 ;
-		w->obj = obj_dm0f->obj[n + 37] ;
+		goto trnsl ;
 	}
+	sft = w->id * 4 ;
+	if( !Sys->r_no_4 ) n = rank_sa[Sys->r_no_6 + w->timer1].score ;
+	else n = rank_score[Sys->r_no_6 + w->timer1].score ;
+	n >>= ( Uint8 )sft ;
+	n &= 15 ;
+	w->disp_flag = 1 ;
+	w->disp_flag = w->master_w->disp_flag ;
+	if( !n && !dm0f_mode8_score_ck( w, w->id ) ) w->disp_flag = 0 ;
+	w->obj = obj_dm0f->obj[n + 37] ;
+trnsl :
 	w->fade.trnsl = w->master_w->fade.trnsl ;
 }
 

@@ -55,7 +55,7 @@ extern void s3lIntr( void ) ;
 
 extern void file_load( Sint32 no, void *adrs, Sint32 a ) ;
 #ifdef TARGET_DC
-extern void file_load3( Sint32 no, void *adrs, Sint32 a ) ;	/* am_load.c: without the wait for the music */
+extern Uint32 file_load3( Sint32 no, void *adrs, Sint32 a ) ;	/* am_load.c: without the wait for the music */
 extern char *file_name_tbl[] ;	/* am_load.c: every file on the disc, by number */
 extern ADXT adxt ;		/* system.c: the music's player */
 
@@ -67,7 +67,7 @@ extern ADXT adxt ;		/* system.c: the music's player */
 #else
 #define EX_SOUND_ADRS	( ( void * )TEX_BUFF0 )
 #endif
-extern int dbg_flag_ck( int a, int b ) ;
+extern int dbg_flag_ck( Sint8 a, Sint8 b ) ;
 extern void get_2d_pos( VEC3 *pos, Float *scr ) ;
 extern const Uint8 *voice_tbl[] ;	/* each character's voices for the other voice type */
 
@@ -501,13 +501,12 @@ void stream_start( void )
 	if( Sys->demo_sound || Sys->game_status != 64 ){
 		if( !dbg_flag_ck( 3, 6 ) && !Sys->no_bgm_flag ){
 			if( stream_no >= 0 ){
-				if( adxt ){
-					if( 0 ) stream_start_flag = 1 ;	/* set below, once the volume is */
+				if( adxt != 0 ){
 					vol = ADXT_GetOutVol( adxt ) ;
 				}
 				if( stream_no >= STAGE_SONG_TOP && stream_no <= STAGE_SONG_END ) vol -= 90 ;
 				else vol -= 70 ;
-				if( adxt ){
+				if( adxt != 0 ){
 					stream_start_flag = 1 ;
 					ADXT_SetOutVol( adxt, vol ) ;
 					ADXT_StartFname( adxt, file_name_tbl[stream_no] ) ;

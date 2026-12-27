@@ -259,7 +259,7 @@ static void model_file14( void )
 #else
 	Uint16 *dst ;
 
-	if( 0 ) *( Uint16 ** )( DM0A_OBJ_ADRS + 0x20 ) = dst ;
+	if( 0 ) *( Uint16 ** )( DM0A_OBJ_ADRS + 0x20 ) = dst ;	/* left out of the build */
 	dst = ( Uint16 * )TEX_ADRS ;
 	if( Sys->cpu_level_type == 0 ){ }	/* tested, and nothing done either way */
 	*( Uint16 ** )( DM0A_OBJ_ADRS + 0x20 ) = dst ;

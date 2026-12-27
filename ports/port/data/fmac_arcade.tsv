@@ -718,7 +718,7 @@ stage	stage00_move	2/4	r
 stage	stage00_move	3/4	r
 stage	stage00_move	4/4	r
 stage	stage04_move	1/1	r
-system	pad_read	2/2	l	both
+system	pad_read	1/1	l	both
 vs_msg	vs_msg_main	2/6	r
 vs_msg	vs_msg_main	3/6	r
 vs_msg	vs_msg_main	4/6	r

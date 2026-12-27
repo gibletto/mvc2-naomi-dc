@@ -204,7 +204,8 @@ usually stray from it, and 4 ms to spare, up to `net_delay_most` (2, or 3 on a s
 the delay at once, but lowers it only when two matches in a row want it lower. A delay raised repeats the side's last
 input for the new frames, and one lowered leaves out as many new inputs, which is why it only changes then.
 
-In delay-based play, auto picks the delay once, from the ping as the match starts: enough for the trip, with about
+In delay-based play, auto picks the delay once, as the match starts, from the middle one of seven pings, so a slow
+packet or two while joining don't raise it: enough for the trip, with about
 half a frame to spare for a late packet. Off a wired LAN, packets often come late, and each one late pauses both
 sides.
 

@@ -10,7 +10,7 @@
 #define DEG_ANG( n )	( ( Sint32 )( ( n ) * 65536.0f / 360.0f + 0.5f ) & 0xffff )
 
 /* Kamui */
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
 extern int obj_uv_pos_get( VEC3 *v ) ;
 extern int obj_uv_pos_put( VEC3 *v ) ;

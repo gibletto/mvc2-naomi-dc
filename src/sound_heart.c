@@ -12,7 +12,7 @@
 
 #ifdef TARGET_DC
 extern void load_stop( void );
-extern void load_side_set( Sint8 side );
+extern void load_side_set( Uint8 side );
 extern void fight_load_start( int no );	/* am_load.c: asks the disc for a scene's files */
 #else
 extern void load_init( void );

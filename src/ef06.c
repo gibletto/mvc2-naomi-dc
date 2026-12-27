@@ -9,10 +9,10 @@
 #include "work.h"
 #include "o_sub1.h"
 
-extern void obj_uv_begin( int *src, void *obj );	/* the texture scroll: begin on two models */
+extern int obj_uv_begin( int *src, void *obj );	/* the texture scroll: begin on two models */
 extern int obj_uv_next( void );	/* the next piece of them, 0 while there is one */
-extern void obj_uv_get( Float *x, Float *y );	/* its texture's place */
-extern void obj_uv_put( Float *x, Float *y );	/* and set it */
+extern int obj_uv_get( Float *x, Float *y );	/* its texture's place */
+extern int obj_uv_put( Float *x, Float *y );	/* and set it */
 extern void obj_uv_clear( void *obj );
 
 /* nothing reads this */

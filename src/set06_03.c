@@ -10,10 +10,10 @@
 #define DEG_ANG( n )	( ( Sint32 )( ( n ) * 65536.0f / 360.0f + 0.5f ) & 0xffff )
 
 /* Kamui */
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_pos_get( VEC3 *pos ) ;
-extern void obj_uv_pos_put( VEC3 *pos ) ;
+extern int obj_uv_pos_get( VEC3 *pos ) ;
+extern int obj_uv_pos_put( VEC3 *pos ) ;
 
 static VEC3 set06_03_pos = { 1313.0f, 1197.0f, -730.0f } ;
 

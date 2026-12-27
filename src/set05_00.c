@@ -8,12 +8,12 @@
 
 #define DEG_ANG( n )	( ( Sint32 )( ( n ) * 65536.0f / 360.0f + 0.5f ) & 0xffff )
 
-extern void obj_uv_begin( int *src, void *obj ) ;
+extern int obj_uv_begin( int *src, void *obj ) ;
 extern int obj_uv_next( void ) ;
-extern void obj_uv_pos_get( VEC3 *v ) ;
-extern void obj_uv_pos_put( VEC3 *v ) ;
-extern void obj_uv_get( Float *x, Float *y ) ;
-extern void obj_uv_put( Float *x, Float *y ) ;
+extern int obj_uv_pos_get( VEC3 *v ) ;
+extern int obj_uv_pos_put( VEC3 *v ) ;
+extern int obj_uv_get( Float *x, Float *y ) ;
+extern int obj_uv_put( Float *x, Float *y ) ;
 extern void obj_uv_clear( int *obj ) ;
 
 static void set05_00_main( PLAYER_WORK *ew ) ;

@@ -52,17 +52,17 @@ extern PLAYER_WORK *pls10_03_set( PLAYER_WORK *pl_w, int no );
 extern PLAYER_WORK *pls14_00_set( PLAYER_WORK *pl_w, int no );
 extern PLAYER_WORK *pls18_02_set( PLAYER_WORK *pl_w );
 extern PLAYER_WORK *pls19_02_set( PLAYER_WORK *pl_w );
-extern void pls1c_02_set( PLAYER_WORK *pl_w );
-extern void pls1e_00_set( PLAYER_WORK *pl_w );
-extern void pls27_00_set( PLAYER_WORK *pl_w );
-extern void pls2a_02_set( PLAYER_WORK *pl_w );
-extern void pls2a_03_set( PLAYER_WORK *pl_w );
+extern PLAYER_WORK *pls1c_02_set( PLAYER_WORK *pl_w );
+extern PLAYER_WORK *pls1e_00_set( PLAYER_WORK *pl_w );
+extern PLAYER_WORK *pls27_00_set( PLAYER_WORK *pl_w );
+extern PLAYER_WORK *pls2a_02_set( PLAYER_WORK *pl_w );
+extern PLAYER_WORK *pls2a_03_set( PLAYER_WORK *pl_w );
 extern PLAYER_WORK *pls2c_00_set( PLAYER_WORK *pl_w, Uint8 type );
-extern void pls38_01_set( PLAYER_WORK *pl_w );
+extern PLAYER_WORK *pls38_01_set( PLAYER_WORK *pl_w );
 
 /* the hyper combo flash's effects, screen and sound */
 extern void hyper_wave_start( PLAYER_WORK *pl_w, VEC3 *ofs );
-extern void pl_gauge_sub( PLAYER_WORK *pl_w, Sint8 no );
+extern void pl_gauge_sub( PLAYER_WORK *pl_w, int no );
 extern void hyper_flash_set( VEC3 *pos, Sint16 dir, int a, int b );
 extern void Vib_req( int pl_no, int no );
 extern void hyper_se_req( PLAYER_WORK *pl_w, Uint8 no );
