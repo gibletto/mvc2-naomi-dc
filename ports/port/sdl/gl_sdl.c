@@ -28,6 +28,7 @@ static unsigned shown_name;
 static int shown_w, shown_h;
 static char name[160];
 
+
 static void* proc(const char* fn) {
     return (void*)SDL_GL_GetProcAddress(fn);
 }
@@ -73,6 +74,121 @@ static unsigned target(SDL_Renderer* renderer, int w, int h) {
     return tex;
 }
 
+static struct {
+    SDL_Thread* thread;
+    SDL_Semaphore *go, *done;
+    SDL_Renderer* renderer;
+    void (*show)(SDL_Texture*);
+    int on, busy, next, broken;     /* the first thread's */
+    int job;                        /* a list, or -1: give the context back. Written while the second one waits */
+} two;
+GL_TWO_TIMES gl_two_times;
+
+static float ms_since(Uint64 t0) {
+    return (float)((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
+}
+
+static int SDLCALL two_main(void* arg) {
+    (void)arg;
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+    for (;;) {
+        SDL_WaitSemaphore(two.go);
+        if (two.job < 0) {
+            SDL_FlushRenderer(two.renderer);
+            SDL_GL_MakeCurrent(win, NULL);
+        } else {
+            current(two.renderer);
+            rd_gl1_replay(two.job);
+            two.show(shown);
+        }
+        SDL_SignalSemaphore(two.done);
+    }
+    return 0;
+}
+
+static void two_wait(void) {
+    if (two.busy) {
+        SDL_WaitSemaphore(two.done);
+        two.busy = 0;
+    }
+}
+
+static void two_go(int job) {
+    two.job = job;
+    two.busy = 1;
+    SDL_SignalSemaphore(two.go);
+}
+
+void gl_two_stop(void) {
+    if (!two.on) {
+        return;
+    }
+    two_wait();
+    two_go(-1);
+    two_wait();
+    two.on = 0;
+    SDL_GL_MakeCurrent(win, context);
+}
+
+static int two_start(SDL_Renderer* renderer, int w, int h) {
+    unsigned tex;
+    if (two.broken) {
+        return 0;
+    }
+    current(renderer);
+    tex = target(renderer, w, h);
+    if (tex == 0 || !rd_gl1_can_record()) {
+        rd_gl1_release();
+        two.broken = 1;
+        return 0;
+    }
+    rd_gl1_release();
+    if (two.thread == NULL) {
+        two.go = SDL_CreateSemaphore(0);
+        two.done = SDL_CreateSemaphore(0);
+        two.thread = two.go != NULL && two.done != NULL ? SDL_CreateThread(two_main, "picture", NULL) : NULL;
+        if (two.thread == NULL) {
+            two.broken = 1;
+            return 0;
+        }
+        SDL_DetachThread(two.thread);
+    }
+    SDL_FlushRenderer(renderer);
+    SDL_GL_MakeCurrent(win, NULL);
+    two.renderer = renderer;
+    two.on = 1;
+    return 1;
+}
+
+int gl_two_frame(SDL_Renderer* renderer, int w, int h, SDL_ScaleMode mode, void (*show)(SDL_Texture*)) {
+    Uint64 t = SDL_GetPerformanceCounter();
+    int k = two.next, ok;
+    if (two.on && (w != shown_w || h != shown_h)) {
+        gl_two_stop();
+    }
+    if (!two.on) {
+        if (!two_start(renderer, w, h)) {
+            return 0;
+        }
+        SDL_SetTextureScaleMode(shown, mode);
+        two.show = show;
+    }
+    rd_gl1_record(k);
+    rd_gl1_offscreen(w, h);
+    rd_gl1_end_frame();
+    rd_gl1_release();
+    ok = rd_gl1_recorded();
+    gl_two_times.record = ms_since(t);
+    t = SDL_GetPerformanceCounter();
+    two_wait();
+    gl_two_times.wait = ms_since(t);
+    if (ok) {           /* else out of memory: the picture before stays */
+        two_go(k);
+        two.next = !k;
+    }
+    return 1;
+}
+
 SDL_Renderer* gl_open(SDL_Window* window) {
     const char* words = getenv("MVC2_GL1");
     SDL_Renderer* renderer = SDL_CreateRenderer(window, "opengl");
@@ -108,6 +224,7 @@ SDL_Renderer* gl_open(SDL_Window* window) {
 
 SDL_Texture* gl_frame(SDL_Renderer* renderer, int w, int h) {
     unsigned tex;
+    gl_two_stop();
     current(renderer);
     tex = target(renderer, w, h);
     if (tex == 0 && (w != RD_WIDTH || h != RD_HEIGHT)) {
@@ -121,11 +238,13 @@ SDL_Texture* gl_frame(SDL_Renderer* renderer, int w, int h) {
 }
 
 void gl_read(SDL_Renderer* renderer, uint32_t* argb) {
+    gl_two_stop();
     current(renderer);
     rd_gl1_read(argb);
 }
 
 void gl_close(SDL_Renderer* renderer) {
+    gl_two_stop();
     current(renderer);
     if (shown != NULL) {
         SDL_DestroyTexture(shown);

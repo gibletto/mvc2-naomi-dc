@@ -26,6 +26,13 @@ void rd_gl1_crop(int lines);         /* cut lines off the top and bottom; the wi
    GL's defaults, framebuffer 0 bound, for the other user */
 unsigned rd_gl1_offscreen(int width, int height);
 void rd_gl1_release(void);
+/* a frame drawn on two threads: between rd_gl1_record(k) and rd_gl1_recorded (0: it ran out of memory) the GL's calls
+   are kept in list k (0 or 1), none made; rd_gl1_replay(k) makes them, on the thread that has the context, while the
+   other list may be recorded. Only where rd_gl1_can_record, asked with the context current and offscreen's made */
+int rd_gl1_can_record(void);
+void rd_gl1_record(int k);
+int rd_gl1_recorded(void);
+void rd_gl1_replay(int k);
 /* what it drew, as ARGB rows from the top (drawn larger, averaged; nothing when smaller, unless smoothed: then the
    picture before it was shrunk) */
 void rd_gl1_read(uint32_t* argb);

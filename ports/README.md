@@ -108,7 +108,9 @@ resolution. In `mvc2.cfg`:
 
 If SDL_GPU can't start (no Vulkan or Direct3D 12), OpenGL draws the game instead, the same way the MiSTer does
 (`port/render/rd_gl1.c`, `port/sdl/gl_sdl.c`). It draws at the same sizes, but without `aa`, `sprites` or `hud`.
-`renderer = gl` picks it.
+`renderer = gl` picks it. `gl_thread = on` makes OpenGL's calls on a second thread while the game runs its next frame:
+faster where one CPU core can't do both in a frame's time (small ARM boards), and up to a frame later on the screen.
+Off by default. Netplay doesn't use it.
 
 `renderer = soft`, or neither of the above starting, draws in software at 640 by 480 on all the CPU's threads
 (`MVC2_RDTHREADS=n` sets the count; the picture is the same either way). `render =` in `mvc2.cfg` sets its quality,

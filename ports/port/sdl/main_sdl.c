@@ -248,8 +248,23 @@ static int frame_read;
 static char window_shot[32];    /* a shot show() takes from the window this frame */
 #endif
 
+#ifdef MVC2_SDL3
+static int two_live;    /* the second thread has the renderer (gl_two_frame) */
+#endif
+
+/* before this thread draws, reads or changes the renderer */
+static void two_stop(void) {
+#ifdef MVC2_SDL3
+    if (two_live) {
+        gl_two_stop();
+        two_live = 0;
+    }
+#endif
+}
+
 static void read_frame(void) {
 #ifdef MVC2_SDL3
+    two_stop();
     if (gpu && !frame_read) {
         frame_read = rd_gpu_read(frame);
     }
@@ -1013,11 +1028,52 @@ static void show(SDL_Texture* t) {
 static Uint64 fl_draw;     /* MVC2_FRAMELOG */
 static uint32_t fl_hash;
 
+#ifdef MVC2_SDL3
+/* the OpenGL frame drawn and shown by a second thread while the game makes the next one: up to a frame later on the
+   screen, but the game's time and the GL's no longer add up. mvc2.cfg's gl_thread = on, or MVC2_GLTHREAD=1 */
+static int two_frame(void) {
+    static int want = -1;
+    static int fw, fh;
+    static SDL_ScaleMode mode;
+    if (want < 0) {
+        const char* e = getenv("MVC2_GLTHREAD");
+        want = e != NULL ? atoi(e) != 0 : config_on("gl_thread") == 1;
+        if (want && glr) {
+            host_log("renderer: gl on a second thread");
+        }
+    }
+    if (!want || !glr || netting() || times_on || pace_skip) {
+        return 0;
+    }
+    if (!two_live) {        /* a new size stops it (the window's events) */
+        int w, h;
+        view_size(&w, &h);
+        gl_size(h, &fw, &fh);
+        mode = fh == h || h <= 0 ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR;
+    }
+    two_live = gl_two_frame(renderer, fw, fh, mode, show);
+    return two_live;
+}
+#endif
+
 void host_present(void) {
     SDL_Texture* t = screen;
     Uint64 start = SDL_GetPerformanceCounter();
     diag_at(DIAG_PRESENT);
 #ifdef MVC2_SDL3
+    if (two_frame()) {
+        frame_read = 0;
+        rd_begin_frame();
+        presented++;
+        screenshot();
+        times_frames++;
+        fl_draw = SDL_GetPerformanceCounter() - start;
+        draw_ticks += fl_draw, present_ticks += fl_draw;
+        diag_shown(frame_rate, gl_two_times.record, gl_two_times.wait);
+        diag_at(DIAG_GAME);
+        return;
+    }
+    two_stop();
     if (gpu) {
         t = gpu_frame();
         frame_read = 0;
@@ -1216,6 +1272,7 @@ int renderer_kind(void) {
 
 /* the renderer closed, with what it holds */
 static void close_renderer(void) {
+    two_stop();
 #ifdef MVC2_SDL3
     SDL_Texture** own[] = { &times_tex, &stats_tex, &screen, &gpu_screen, &layer };
     size_t i;
@@ -1574,6 +1631,7 @@ static void present_test(void) {
     static uint32_t shown[RD_WIDTH * RD_HEIGHT];
     const TEST_SCREEN* s = test_mode_screen();
     int i, x, y;
+    two_stop();
     for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
         shown[i] = 0xFF000000u;
     }
@@ -1710,6 +1768,7 @@ static int draw_wrapped(int x, int y, int cols, const char* text, uint32_t color
 
 /* a front end's own screen (netplay's), at the game's size */
 void page_show(const uint32_t* pixels) {
+    two_stop();
     SDL_UpdateTexture(screen, NULL, pixels, RD_WIDTH * 4);
     page_now = 1;
     show(screen);
@@ -2014,6 +2073,11 @@ int main(int argc, char** argv) {
             }
         }
         while (SDL_PollEvent(&e)) {
+#ifdef MVC2_SDL3
+            if (e.type == SDL_EVENT_KEY_DOWN || (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST)) {
+                two_stop();
+            }
+#endif
             if (test_run) {
                 quit |= e.type == SDL_EVENT_QUIT;
                 continue;
@@ -2110,6 +2174,9 @@ int main(int argc, char** argv) {
             restart_req = 1;
             paused = 0;
             break;
+        }
+        if (test_open || menu_active() || paused || switch_req || restart_req || quit) {
+            two_stop();
         }
         if (test_open) {
             diag_idle();
@@ -2258,6 +2325,7 @@ int main(int argc, char** argv) {
 #ifdef MVC2_OSC
     osc_close();
 #endif
+    two_stop();
     save_window();
 #ifdef MVC2_NETPLAY
     lobby_meet_cut();       /* closed in a match: into the file before the goodbye, which takes a moment */
