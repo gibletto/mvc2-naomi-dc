@@ -89,12 +89,14 @@ int mister_net_start(void);
 /* a match from the lobby, begun and ended while the program runs. mister_net_match: the other side met and the settings
    agreed, or 0; mister_net_end: over, and the lobby told why */
 int mister_net_match(void);
+int mister_net_watch(const char* code);     /* or a match to watch: 1 when it can start */
 void mister_net_end(void);
 /* the lobby (mister_lobby.c): opened; a frame of its screens over the picture under, 0 when the player is done there;
    the screen while a match connects, 0 when the player cancels; the names and ping over a match's frames */
 void mister_lobby_open(void);
 int mister_lobby_frame(const uint32_t* under, int* coins);
 int mister_lobby_connecting(int fresh, int late);
+int mister_lobby_watching(int fresh, int far);
 void mister_lobby_stats(void);
 /* MVC2_NET_CATCHUP=1: frames run late are made up unshown; otherwise netplay only holds frames */
 int mister_net_catches_up(void);

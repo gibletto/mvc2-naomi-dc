@@ -124,10 +124,37 @@ int mister_lobby_connecting(int fresh, int late) {
     return 1;
 }
 
+/* a match to watch: being brought (far -1), or on its way undrawn to where it starts, far percent of it. 0: given up */
+int mister_lobby_watching(int fresh, int far) {
+    static double next;
+    HOST_INPUT in;
+    char text[16];
+    if (fresh) {
+        last = ~0u, next = 0;
+    }
+    if (presses(&in, 1) & JVS_B2) {
+        return 0;
+    }
+    if (ms() >= next) {
+        next = ms() + 250;
+        memset(page, 0, sizeof page);
+        look_back(page, RD_WIDTH, RD_HEIGHT);
+        line(170, tr(far < 0 ? "GETTING THE MATCH" : "CATCHING UP"), LOOK_VALUE, 2);
+        if (far >= 0) {
+            snprintf(text, sizeof text, "%d%%", far);
+            line(206, text, LOOK_PICK, 4);
+        }
+        look_hint(page, RD_WIDTH, RD_HEIGHT, 32, RD_HEIGHT - 28, "BUTTON-2 CANCEL", 2);
+        mister_gl_show(page);
+    }
+    return 1;
+}
+
 void mister_lobby_stats(void) {
     static uint32_t px[STATS_W * STATS_H];
     static unsigned n;
     static int on;
+    int at, of;
     if (!net_stats_shown()) {
         if (on) {
             rd_gl1_over(NULL, 0, 0, 0);
@@ -135,7 +162,7 @@ void mister_lobby_stats(void) {
         on = 0;
         return;
     }
-    if (on && ++n % STATS_FRAMES != 0) {
+    if (on && ++n % STATS_FRAMES != 0 && !net_watch_progress(&at, &of)) {
         return;
     }
     if (net_stats_read() || !on) {

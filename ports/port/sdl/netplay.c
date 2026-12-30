@@ -70,6 +70,7 @@ int net_waited(void) {
 static int waiting(void) {
     SDL_Event ev;
     diag_turn();
+    lobby_watch_tick();
     if (lobby_meeting()) {
         static int asks;
         redraw |= asks != lobby_meet_asks();
@@ -252,6 +253,9 @@ int net_connect(SDL_Window* window, int back) {
 #endif
     front.fought = lobby_meeting() || getenv("MVC2_NET_REPORT") != NULL ? net_report_frame : NULL;   /* tests: in the log */
     net_report_begin();
+    if (net_watch_code()[0] != 0) {
+        lobby_watch_open(net_watch_code());
+    }
     while ((r = try_connect()) < 0) {
         char* host[] = { "", "--host", NULL };
         int two = 2;
@@ -267,6 +271,17 @@ int net_connect(SDL_Window* window, int back) {
 }
 
 /* ---- a session begun and ended while the program runs: main_sdl.c stops the game before each and starts it after ---- */
+
+/* a match watched, on its way undrawn to where it starts: how far, a few times a second */
+void net_watch_page(void) {
+    static double last;
+    int far = net_watch_skipping();
+    if (far >= 0 && screens() && now() - last > 250) {
+        last = now();
+        netmenu_catch_up_draw(page, RD_WIDTH, RD_HEIGHT, far);
+        page_show(page);
+    }
+}
 
 static int asked;
 static char ask_flag[8], ask_value[64];
@@ -303,8 +318,9 @@ int net_left_lobby(void) {
 }
 
 int net_end(void) {
-    int lobby = lobby_meeting();
+    int lobby = lobby_meeting() || net_watch_code()[0] != 0;
     net_close();
+    lobby_watch_close();
     lobby_meet_end();
     if (!lobby) {
         lobby_close();      /* after its own match, the lobby opens again where it was */

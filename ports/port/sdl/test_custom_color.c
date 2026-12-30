@@ -24,6 +24,9 @@ int net_over(void) { return 0; }
 int net_mine(int pl) { return pl == 0; }
 int net_share(int slot, const void* piece, int size) { (void)slot; (void)piece; (void)size; return 1; }
 int net_share_first(void) { return 0; }
+void net_share_kept(int pl, int slot, const void* piece, int size) { (void)pl; (void)slot; (void)piece; (void)size; }
+int net_watching(void) { return 0; }
+int net_watch_color(int* pl, int* slot, void* piece) { (void)pl; (void)slot; (void)piece; return 0; }
 int net_shared(int slot, void* piece) { (void)slot; (void)piece; return 0; }
 
 static uint64_t seed = 88172645463325252ULL;

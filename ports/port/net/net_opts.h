@@ -24,6 +24,8 @@ void net_opt_challenges_turn(void);
 int net_opt_direct(void);               /* net_direct: the lobby's matches without its relay, when the other player
                                            chose that too */
 void net_opt_direct_turn(void);
+int net_opt_watch(void);                /* net_watch: others may watch this side's matches, when the other player allows it too */
+void net_opt_watch_turn(void);
 uint32_t net_ping_color(int ms);        /* green, yellow or red */
 
 #endif

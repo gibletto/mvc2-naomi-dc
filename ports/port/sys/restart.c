@@ -12,8 +12,9 @@ extern char host_span_data_begin[], host_span_data_end[], host_span_bss_begin[],
 
 static const HOST_SPAN host_span = { host_span_data_begin, host_span_data_end, host_span_bss_begin, host_span_bss_end };
 
-/* here, outside the span, so a restart doesn't clear them: the log would stop at the first restart */
+/* the log's file and the front end's hooks: here, outside the span, so a restart doesn't clear them */
 void (*host_crumb)(const char* what);
+void (*nl_palette_show)(uint16_t* lines);   /* the players' own colours (custom_color.c) */
 FILE* host_log_file;    /* a copy of the log, written as it goes (the PC's mvc2.log) */
 
 static struct {

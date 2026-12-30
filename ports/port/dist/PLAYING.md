@@ -268,10 +268,15 @@ match they can, so only play those with people you trust, or use a relay of your
     asks you both if you'd like to play directly instead, and only goes ahead if you both say yes.
 - **Private lobby:** in the lobby, pick **Private lobby** to make one, and give your friends its code. They pick
   **Private lobby** too and put the code in. Only the players in it see each other, and you stay in it between matches
-  until you leave. A code is also a combo of eight moves, like up, up, down, HK: pick **Enter a combo** and do it with the
-  buttons you play with. On a PC, Ctrl+C copies both and Ctrl+V pastes either. It closes ten minutes after everyone's
-  gone, or after two hours with no match and nobody new. Its games aren't listed on the website: only the two who played
-  can see them, on their account's **Your matches** page.
+  until you leave. If you made it, you can also kick a player from it: pick them in the list. A code is also a combo
+  of eight moves, like up, up, down, HK: pick **Enter a combo** and do it with the buttons you play with. On a PC,
+  Ctrl+C copies both and Ctrl+V pastes either. It closes ten minutes after everyone's gone, or after two hours with no
+  match and nobody new. Its games aren't listed on the website: only the two who played can see them, on their
+  account's **Your matches** page.
+- **Watch:** matches being played have a small TV beside them. Pick one and choose **Watch**. It runs a few seconds
+  behind the players. **Replays** lists finished matches, and left and right pick which game to start from. Start pauses,
+  Left and Right move 10 seconds, and holding Start goes back to the beginning. Hold Down to leave. Turn **Spectators**
+  off if you don't want to be watched: both players have to allow it.
 - **Your sign-in** is in `lobby.key` next to the game. Don't share that file, or a copy of the folder with it in.
 - **Game stats:** fights you finish from **Play online** are listed on the lobby's website: who played, who won, both
   teams with their assists and life left, the time left and the longest combos. The player you fought always sees your
@@ -297,8 +302,14 @@ on their screen, and then both routers let the other side in.
 
 - `mvc2 --host` (or `--host PORT`) hosts.
 - `mvc2 --join CODE`, `mvc2 --join IP:PORT` or `mvc2 --join lan` joins.
-- `mvc2 mvc2://join/CODE` opens F1's NETPLAY page with the code filled in. The player presses Enter to join. A
-  `mvc2://` link handler can pass this to the game.
+- `mvc2 mvc2://join/CODE`: opens the F1 menu's NETPLAY tab with the code filled in. Press Enter to join.
+- `mvc2 mvc2://lobby`: opens the online lobby. `mvc2://lobby/CODE` opens a private one.
+- `mvc2 mvc2://watch/CODE`: watches a match or its replay.
+- `mvc2 --replay FILE`: plays a replay file. You can also drop the file on the game.
+
+**Links on web pages:** turn on **Web links** in F1's NETPLAY tab, and `mvc2://` links open this copy of the game. It's
+off until you turn it on. A link only opens the lobby, fills in a code or shows a match to watch. It never joins or starts a match for you.
+On Linux it needs the AppImage. If you move the game to another folder, turn it on again there.
 
 **In `mvc2.cfg`**, for a machine that should always host or join, and for the mode and delay:
 
@@ -322,7 +333,8 @@ on their screen, and then both routers let the other side in.
   dependencies), run `./mvc2-relay`, and open UDP port 7100 and ports 40000-40999 to it. `./mvc2-relay --help` covers
   other ports and limits.
 
-Two more settings: `net_challenges = off` means nobody in the lobby can challenge you unless you host, and `net_stats` is
+More settings: `net_watch = off` means nobody can watch your lobby matches, live or after. `replays = on` keeps each
+netplay match as a small file in the `replays` folder beside the game. `net_challenges = off` means nobody in the lobby can challenge you unless you host, and `net_stats` is
 what shows at the top of a match, `off`, `names`, `ping` (names and ping) or `all` (the default).
 
 Everything after the handshake is encrypted, with keys made for that session. The code's key goes into them, so

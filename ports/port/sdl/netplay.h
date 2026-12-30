@@ -17,6 +17,7 @@ int net_begin(SDL_Window* window);              /* that session, with the game s
 int net_left_lobby(void);                       /* the lobby's match ended as the other player left: the lobby says so,
                                                    with no page to read first */
 int net_end(void);                              /* one over, left or not started: all as before it. 1: the lobby's */
+void net_watch_page(void);                      /* a match watched, on its way to where it starts: how far */
 void net_set_rate(double hz);           /* the frames a second both sides keep (main_sdl.c) */
 
 #endif

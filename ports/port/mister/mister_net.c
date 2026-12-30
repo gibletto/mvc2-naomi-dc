@@ -54,16 +54,22 @@ static int waiting(void) {
     if (lobby_meeting()) {
         return match_waiting();
     }
+    if (net_watch_code()[0] != 0) {
+        lobby_watch_tick();
+        return mister_lobby_watching(0, -1) && !mister_input_quit() && !mister_stopping();
+    }
     mister_input_read(&in);
     mister_net_status(MISTER_NET_CONNECTING | (net_other_version() ? MISTER_NET_OTHER : 0), net_ping(), net_code());
     return !mister_input_quit() && !mister_stopping();
 }
 
+static char said[160];      /* why it couldn't start, for the lobby */
+
 static void say(const char* text) {
     host_log("netplay: %s", text);
     mister_note(text);
-    if (lobby_meeting()) {
-        lobby_say(text);
+    if (lobby_meeting() || net_watch_code()[0] != 0) {
+        snprintf(said, sizeof said, "%s", text);
     }
 }
 
@@ -84,6 +90,10 @@ int mister_net_start(void) {
     int ok;
     front.rate = mister_rate();          /* the display's: fixed */
     front.catches_up = getenv("MVC2_NET_CATCHUP") != NULL && atoi(getenv("MVC2_NET_CATCHUP")) == 1;
+    if (net_watch_code()[0] != 0) {
+        mister_lobby_watching(1, -1);
+        lobby_watch_open(net_watch_code());
+    }
     starting = 1;
     ok = net_start(&front);
     starting = 0;
@@ -169,22 +179,37 @@ int mister_net_match(void) {
     return r;
 }
 
+/* a match to watch: its first frames brought before the game starts again with it */
+int mister_net_watch(const char* code) {
+    char at[24], *args[] = { "", "--watch", at, NULL };
+    int n = 3;
+    snprintf(at, sizeof at, "%s", code);
+    lobby_close();
+    net_args(&n, args);
+    front.fought = NULL;
+    return mister_net_start() > 0;
+}
+
 void mister_net_end(void) {
-    char left[96] = "";
+    char left[160] = "";
     if (net_over()) {
         if (strncmp(net_over_text(), NET_LEFT, strlen(NET_LEFT)) == 0) {
-            snprintf(left, sizeof left, "%s left the match", lobby_meet_name());
+            if (net_watch_code()[0] == 0) {
+                snprintf(left, sizeof left, "%s left the match", lobby_meet_name());
+            }
         } else {
             snprintf(left, sizeof left, "%s", net_over_text());
         }
         host_log("netplay: %s", net_over_text());
     }
     net_close();
+    lobby_watch_close();
     lobby_meet_end();
     lobby_open();
-    if (left[0] != 0) {
-        lobby_say(left);
+    if (left[0] != 0 || said[0] != 0) {
+        lobby_say(left[0] != 0 ? left : said);
     }
+    said[0] = 0;
     mister_net_status(MISTER_NET_OFF, -1, "");
 }
 

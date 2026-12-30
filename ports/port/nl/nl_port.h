@@ -36,6 +36,12 @@ extern int nl_palette_direct;
 /* the palettes about to be drawn, a copy of the game's for the front end to change (port/sdl/custom_color.c), or NULL */
 extern void (*nl_palette_show)(uint16_t* lines);
 
+/* what drawing leaves set that no saved state has, as the game never reads it back (state_drawing) */
+typedef void (*NL_ADD)(void* p, size_t n, const char* name);
+void nl_strip_drawing(NL_ADD add);
+void nl_sprite_drawing(NL_ADD add);
+void nl_obj_drawing(NL_ADD add);
+
 int nl_tex_load(NL_TEX* t, const NLthd* thd);
 int nl_tex_reload(NL_TEX* t, const void* texels);
 void nl_tex_use(NL_TEX* t);         /* before a draw takes its texels */

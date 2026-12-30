@@ -202,3 +202,9 @@ static int spr_put(const NLsprarg* a) {
     rd_quad(&s, v);
     return 0;
 }
+
+void nl_sprite_drawing(NL_ADD add) {
+    add(&max_spr, sizeof max_spr, "sprites most");
+    add(&screen_x, sizeof screen_x, "sprites x");
+    add(&screen_y, sizeof screen_y, "sprites y");
+}

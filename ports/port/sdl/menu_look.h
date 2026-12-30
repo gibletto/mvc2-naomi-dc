@@ -25,10 +25,10 @@
 #define LOOK_NETPLAY 0xFFFF5F87u
 #define LOOK_UPDATE 0xFF5FD7AFu
 
-/* the game's frame darkened to a sixteenth and tinted; a frame of 0 (the GPU's layer) left black, for its own
-   see-through tint (look_clear) */
+/* the page's plain dark, over all of the game's frame: its own writing would show behind ours. A frame of 0 (the
+   GPU's layer) is left black, which present_over turns to LOOK_CLEAR */
 void look_back(uint32_t* f, int w, int h);
-#define LOOK_CLEAR 0xF00F1218u      /* main_sdl.c: the GPU layer's black, as look_back's */
+#define LOOK_CLEAR 0xFF0F1218u
 /* rgb over the box x0..x1, y0..y1 (inclusive), alpha of 255 */
 void look_fill(uint32_t* f, int w, int h, int x0, int y0, int x1, int y1, uint32_t rgb, int alpha);
 /* a box with round corners, its title (or NULL) cut into its top line at x0 + 10, in its colour */

@@ -8,6 +8,8 @@
 #include <string.h>
 
 #include "naomi_state.h"
+#include "nl_port.h"
+#include "rd_list.h"
 
 typedef float NLMTX[16];
 
@@ -548,6 +550,16 @@ void nl_state(STATE_ADD add) {
     nl_view_state(add);
     ADD(nl_random_next);
     nl_palette_state(add);
+}
+
+void nl_drawing(STATE_ADD add) {
+    nl_state(add);
+    nl_strip_drawing(add);
+    nl_sprite_drawing(add);
+    nl_obj_drawing(add);
+    add(&nl_palette_direct, sizeof nl_palette_direct, "palette direct");
+    add(rd_frame->background, sizeof rd_frame->background, "background");
+    add(&rd_fog, sizeof rd_fog, "fog");
 }
 
 /* the small state's (MVC2_STATE_MIN): the same, but what the drawing sets through drawn (kept, not checksummed), as

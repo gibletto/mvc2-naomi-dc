@@ -20,6 +20,7 @@
 #include "netmenu_sdl.h"
 #include "lobby.h"
 #include "lobby_view.h"
+#include "web_links.h"
 #include "net_opts.h"
 
 enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16, FIELD = 40 };     /* the F1 menu's lines */
@@ -203,13 +204,23 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
 
 /* ---- the F1 menu's NETPLAY tab ---- */
 
-enum { ROW_LOBBY, ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROW_STATS, ROWS };
+enum { ROW_LOBBY, ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROW_STATS, ROW_LINKS, ROWS };
 
-static const int lines[ROWS] = { 3, 4, 5, 6, 10, 11, 12 };     /* each row's line; the code's field on the line after JOIN's */
+static const int lines[ROWS] = { 3, 4, 5, 6, 10, 11, 12, 13 };     /* each row's line; the code's field on the line after JOIN's */
 static int row;
+static int links_on;       /* WEB LINKS, asked of the system when the tab opens */
 static FIELD_TEXT join;
 static char note[40];
 static int nav_axis[2];
+
+/* the last row isn't there where the system has no such links */
+static int rows(void) {
+    static int n;
+    if (n == 0) {
+        n = web_links_can() ? ROWS : ROW_LINKS;
+    }
+    return n;
+}
 
 int netmenu_editing(void) {
     return row == ROW_JOIN && join.editing;
@@ -229,6 +240,7 @@ void netmenu_top(void) {
 void netmenu_open(void) {
     char* clip;
     row = 0, join.editing = 0, note[0] = 0;
+    links_on = web_links_on();
     /* a code waiting on the clipboard, sent by the host */
     clip = join.text[0] == 0 && SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
     if (clip != NULL) {
@@ -287,7 +299,7 @@ static void act(int up, int down, int left, int right, int enter, int back) {
     if (up && row == 0 && menu_news_take()) {
         note[0] = 0;    /* up from the top: the news of a release, when there is one */
     } else if (up || down) {
-        row = (row + (up ? ROWS - 1 : 1)) % ROWS;
+        row = (row + (up ? rows() - 1 : 1)) % rows();
         note[0] = 0;
     } else if (enter && row == ROW_LOBBY) {
         netmenu_open_lobby(LOBBY_FROM_TAB);
@@ -303,6 +315,12 @@ static void act(int up, int down, int left, int right, int enter, int back) {
         net_opt_delay_turn(left ? -1 : 1);
     } else if ((left || right || enter) && row == ROW_STATS) {
         net_opt_stats_turn(left ? -1 : 1);
+    } else if ((left || right || enter) && row == ROW_LINKS) {
+        note[0] = 0;
+        if (!web_links_set(!links_on)) {
+            snprintf(note, sizeof note, "THAT COULDN'T BE CHANGED");
+        }
+        links_on = web_links_on();
     }
 }
 
@@ -320,12 +338,12 @@ static void value_at(int line, const char* v, int chosen) {
 /* under the F1 menu's tab bar, on its backing, with lh its line height; foot: the help's last line */
 void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
     static const char* const names[ROWS] = { "PLAY ONLINE", "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE",
-                                             "INPUT DELAY", "SHOW STATS" };
-    int i;
+                                             "INPUT DELAY", "SHOW STATS", "WEB LINKS" };
+    int i, n = rows();
     dst = frame, dst_w = w, dst_h = h, line_h = lh;
     look_box(dst, w, h, LEFT - 10, line_mid(2), w - 10, line_mid(lines[ROW_JOIN] + 2), LOOK_NETPLAY, "PLAY");
-    look_box(dst, w, h, LEFT - 10, line_mid(9), w - 10, line_mid(lines[ROW_STATS] + 1), LOOK_NETPLAY, "OPTIONS");
-    for (i = 0; i < ROWS; i++) {
+    look_box(dst, w, h, LEFT - 10, line_mid(9), w - 10, line_mid(lines[n - 1] + 1), LOOK_NETPLAY, "OPTIONS");
+    for (i = 0; i < n; i++) {
         if (i == row && !menu_news_chosen()) {
             look_fill(dst, w, h, LEFT - 6, line_top(lines[i]) - 2, w - 14,
                       line_top(lines[i] + (i == ROW_JOIN ? 2 : 1)) - 3, LOOK_NETPLAY & 0xFFFFFFu, 96);
@@ -338,8 +356,11 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
     value_at(lines[ROW_MODE], net_opt_mode(), row == ROW_MODE);
     value_at(lines[ROW_DELAY], net_opt_delay(), row == ROW_DELAY);
     value_at(lines[ROW_STATS], net_opt_stats_name(), row == ROW_STATS);
+    if (n > ROW_LINKS) {
+        value_at(lines[ROW_LINKS], links_on ? "ON" : "OFF", row == ROW_LINKS);
+    }
     if (note[0] != 0) {
-        text_at(1, 14, note, LOOK_WARN);
+        text_at(1, lines[n - 1] + 2, note, LOOK_WARN);
     }
     if (netmenu_editing()) {
         look_hint(dst, w, h, LEFT, TOP + (foot - 1) * line_h, "UP/DOWN LETTER   LEFT/RIGHT MOVE", SCALE);
@@ -361,6 +382,9 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
     } else if (row == ROW_STATS) {
         text_at(0, foot - 4, "NAMES, PING, ROLLBACK (R) AND DELAY (D)", LOOK_WORD);
         text_at(0, foot - 3, "AT THE TOP OF THE SCREEN IN A MATCH", LOOK_WORD);
+    } else if (row == ROW_LINKS) {
+        text_at(0, foot - 4, "ON: DECOMP-LOBBY.COM CAN OPEN THIS GAME", LOOK_WORD);
+        text_at(0, foot - 3, "IN THE LOBBY. IT NEVER JOINS A MATCH", LOOK_WORD);
     }
     look_hint(dst, w, h, LEFT, TOP + (foot - 1) * line_h, "UP/DOWN CHOOSE  LEFT/RIGHT CHANGE  TAB/LB/RB PAGE", SCALE);
     look_hint(dst, w, h, LEFT, TOP + foot * line_h,
@@ -370,13 +394,13 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
 /* the mouse on the tab (the menu's): the row on line chosen; a click does it, or turns a setting (on its "<",
    back), the right button back */
 void netmenu_mouse(int click, int line, int col) {
-    int i, back = col >= 14 && col <= 15;
+    int i, n = rows(), back = col >= 14 && col <= 15;
     if (netmenu_editing()) {
         return;
     }
-    for (i = 0; i < ROWS && lines[i] != line && !(i == ROW_JOIN && line == lines[i] + 1); i++) {
+    for (i = 0; i < n && lines[i] != line && !(i == ROW_JOIN && line == lines[i] + 1); i++) {
     }
-    if (i == ROWS) {
+    if (i == n) {
         return;
     }
     if (row != i) {
@@ -554,6 +578,15 @@ int netmenu_event(const SDL_Event* e) {
 /* ---- while connecting ---- */
 
 static FIELD_TEXT theirs;      /* the host's: the other side's code, when its router keeps their hello out */
+
+void netmenu_catch_up_draw(uint32_t* frame, int w, int h, int percent) {
+    char text[8];
+    begin(frame, w, h);
+    text_at(0, 2, "CATCHING UP", WHITE);
+    snprintf(text, sizeof text, "%d%%", percent);
+    text_at(0, 4, text, YELLOW);
+    look_hint(dst, dst_w, dst_h, LEFT, line_top(25), "ESC BACK", SCALE);
+}
 
 void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
     int y = 4;

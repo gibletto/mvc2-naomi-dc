@@ -16,6 +16,8 @@ typedef void (*STATE_ADD)(void* p, size_t n, const char* name);
 void board_state(STATE_ADD add);        /* naomi_board.c */
 void nla_state(STATE_ADD add);          /* nl_am.c */
 void nl_state(STATE_ADD add);           /* nl_xmtr.c: the library's own work */
+extern uint32_t nl_tex_changes;          /* textures loaded or let go so far: none of it is in a state */
+void nl_drawing(STATE_ADD add);          /* the same and what only the drawing goes by: the background, fog, light and blending */
 void nl_state_min(STATE_ADD add, STATE_ADD drawn);  /* the same, what the drawing sets through drawn */
 void nl_matrices(const void** p, size_t* n);    /* the game's matrix stack, given to nlInitMatrix */
 void dc_state(STATE_ADD add);           /* port/dc: Shinobi's and the disc's */
@@ -118,6 +120,12 @@ int state_load(const STATE* s);         /* 0, nothing changed, when it holds no 
                                            longer goes back so far */
 void state_tag(STATE* s, int tag);      /* the caller's own number for it (netplay's frame); -1 when made */
 int state_tag_of(const STATE* s);
+/* a copy of everything, what the undo log keeps too: made now, for going back however far. NULL: no room for it */
+STATE* state_whole(void);
+void state_whole_load(const STATE* s);
+/* the graphics library's settings, which no state has as the game never reads them: for a frame to be drawn right after
+   going far back. Their size; to or from NULL: not that way */
+size_t state_drawing(unsigned char* to, const unsigned char* from);
 size_t state_size(const STATE* s);
 size_t state_most(void);                /* the bytes a STATE may take */
 uint32_t state_checksum(const STATE* s);        /* right after its save */

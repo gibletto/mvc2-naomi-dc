@@ -33,6 +33,9 @@ void update_install(void);          /* the newer one downloaded, checked and ins
 enum { UPDATE_IDLE, UPDATE_GETTING, UPDATE_READY, UPDATE_FAILED };
 int update_status(int* percent, const char** why);  /* UPDATE_*; UPDATE_READY: in place, waiting for the restart */
 void update_stop(void);             /* the download stopped, or a failure put away */
+#ifdef __linux__
+const char* update_image(void);     /* the AppImage that's running, or NULL when it isn't one */
+#endif
 void update_relaunch(char** argv);  /* at the very end: the new one started, when it's ready */
 
 #endif

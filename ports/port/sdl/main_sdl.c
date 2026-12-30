@@ -145,6 +145,10 @@ static int paused, pause_turns;
 
 static void pause_ask(void) {
 #ifdef MVC2_NETPLAY
+    if (net_watching()) {
+        net_watch_pause();
+        return;
+    }
     if (net_on()) {
         host_log("pause: not now: netplay");
         return;
@@ -869,7 +873,7 @@ static void stats_side(int k, int side, int x) {
 static void stats_draw(void) {
     static uint32_t px[STATS_W * STATS_H * STATS_MOST * STATS_MOST];
     static int made;
-    int k = stats_scale(), fresh = 0;
+    int k = stats_scale(), fresh = 0, at, of;
     if (!stats_now || !net_stats_shown()) {
         return;
     }
@@ -886,7 +890,7 @@ static void stats_draw(void) {
         SDL_SetTextureBlendMode(stats_tex, SDL_BLENDMODE_BLEND);
         made = k, fresh = 1;
     }
-    if (fresh || SDL_GetTicks() >= stats_next) {
+    if (fresh || SDL_GetTicks() >= stats_next || net_watch_progress(&at, &of)) {
         stats_next = SDL_GetTicks() + 500;   /* twice a second, so the numbers can be read */
         if (net_stats_read() || fresh) {
             net_stats_paint(px, k);
@@ -1013,6 +1017,26 @@ static void show(SDL_Texture* t) {
 static Uint64 fl_draw;     /* MVC2_FRAMELOG */
 static uint32_t fl_hash;
 
+#ifdef MVC2_NETPLAY
+/* MVC2_REPLAY_PICTURES=file: a hash of each picture of a match watched, by its frame (renderer = soft), to compare one
+   played through with one moved about in (tools/maint/replays.sh) */
+static void watch_picture(void) {
+    static FILE* f;
+    uint32_t h = 2166136261u;
+    int i;
+    if (getenv("MVC2_REPLAY_PICTURES") == NULL || !net_watching() || gpu || glr) {
+        return;
+    }
+    if (f == NULL && (f = fopen(getenv("MVC2_REPLAY_PICTURES"), "w")) == NULL) {
+        return;
+    }
+    for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
+        h = (h ^ frame[i]) * 16777619u;
+    }
+    fprintf(f, "%u %08X\n", presented, (unsigned)h);
+}
+#endif
+
 void host_present(void) {
     SDL_Texture* t = screen;
     Uint64 start = SDL_GetPerformanceCounter();
@@ -1031,10 +1055,18 @@ void host_present(void) {
     }
     rd_begin_frame();
     presented++;
+#ifdef MVC2_NETPLAY
+    if (net_watching() && getenv("MVC2_FRAMES") != NULL) {
+        presented = net_watch_frame();      /* the same number for the same picture, wherever it was moved to */
+    }
+#endif
     screenshot();
     if (!gpu && !glr) {
         SDL_UpdateTexture(screen, NULL, frame, RD_WIDTH * 4);
     }
+#ifdef MVC2_NETPLAY
+    watch_picture();
+#endif
     if (getenv("MVC2_FRAMELOG")) {
         uint32_t h = 2166136261u;
         int i;
@@ -1618,7 +1650,7 @@ static void present_over(void (*draw)(uint32_t* frame, int w, int h), uint32_t c
 }
 
 static void present_menu(void) {
-    present_over(menu_draw, LOOK_CLEAR);      /* a sixteenth shows, as menu_draw darkens and tints it */
+    present_over(menu_draw, LOOK_CLEAR);
 }
 
 void menu_mouse_event(SDL_Event* e) {
@@ -1685,7 +1717,24 @@ void sdl_progress(const char* job, const char* text, uint32_t done, uint32_t tot
     page_show(frame);
 }
 
+#ifdef MVC2_NETPLAY
+/* a watched match's pause: how far it is too */
+static void watch_paused(uint32_t* to, int w, int h) {
+    int at, of;
+    menu_paused(to, w, h);
+    if (net_watch_progress(&at, &of)) {
+        net_progress_draw(to, w, h, at, of);
+    }
+}
+#endif
+
 static void present_paused(void) {
+#ifdef MVC2_NETPLAY
+    if (net_watching()) {
+        present_over(watch_paused, 0xC0000000u);
+        return;
+    }
+#endif
     present_over(menu_paused, 0xC0000000u);   /* a quarter shows */
 }
 
@@ -1804,7 +1853,7 @@ static void game_stop(void) {
 static int game_again(int switching) {
     int netplay = 0;
 #ifdef MVC2_NETPLAY
-    netplay = net_play();
+    netplay = net_on();
 #endif
     if (switching ? !switch_game() : !start_game()) {
         not_started();
@@ -1827,10 +1876,12 @@ static int game_again(int switching) {
 /* the match over, left or not begun: the game alone again, with the lobby over it when the match was the lobby's. 0
    when the program can't go on */
 static int session_end(void) {
-    char left[40] = "";
+    char left[168] = "";
     int lobby;
     if (net_left_lobby()) {
         snprintf(left, sizeof left, "%s left the match", lobby_meet_name());
+    } else if (net_watch_code()[0] != 0 && strcmp(net_over_text(), NET_LEFT) != 0) {
+        snprintf(left, sizeof left, "%s", net_over_text());
     }
     lobby = net_end();
     net_ui = 0, net_debt = 0, pace_slow = 0;
@@ -1993,8 +2044,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 #ifdef MVC2_NETPLAY
-    if (net_link()[0] != 0 && !test_run) {
+    if (net_link_watch()[0] != 0 && !test_run) {
+        net_ask("--watch", net_link_watch());   /* a mvc2://watch/CODE link: a match to watch, live or kept */
+    } else if (net_link()[0] != 0 && !test_run) {
         menu_open_join(net_link());     /* a mvc2://join/CODE link: the player chooses to join */
+    } else if (net_link_lobby() != NULL && !test_run) {
+        lobby_room_join(net_link_lobby());      /* a private lobby's, when it's a code */
+        menu_open_lobby();
     }
 #endif
 #ifdef MVC2_OSC
@@ -2060,7 +2116,7 @@ int main(int argc, char** argv) {
             }
             if (e.type == SDL_EVENT_QUIT || (e.type == SDL_EVENT_KEY_DOWN && key_sym(&e) == SDLK_ESCAPE)) {
 #ifdef MVC2_NETPLAY
-                if (e.type != SDL_EVENT_QUIT && net_ui && net_play()) {
+                if (e.type != SDL_EVENT_QUIT && net_ui && (net_play() || net_watching())) {
                     leave = 1;      /* the match, for the game */
                     continue;
                 }
@@ -2083,6 +2139,11 @@ int main(int argc, char** argv) {
             }
             if (lobby_state() == LOBBY_MATCHED) {
                 net_ask(NULL, NULL);
+            } else {
+                const char* watch = lobby_watch_wanted();
+                if (watch != NULL) {
+                    net_ask("--watch", watch);
+                }
             }
         } else if (net_on() && lobby_state() == LOBBY_MATCHED) {
             lobby_tick((double)SDL_GetTicks());     /* what the others do, for the lobby afterwards */
@@ -2123,7 +2184,11 @@ int main(int argc, char** argv) {
         if (paused && test_run && ++pause_turns > (getenv("MVC2_PAUSE_TURNS") ? atoi(getenv("MVC2_PAUSE_TURNS")) : 60)) {
             pause_ask();
         }
+#ifdef MVC2_NETPLAY
+        sdl_audio_turn(menu_active() || paused || net_watch_paused() == 1);
+#else
         sdl_audio_turn(menu_active() || paused);
+#endif
         if (menu_active() || paused) {
             diag_idle();
         }
@@ -2179,10 +2244,19 @@ int main(int argc, char** argv) {
                 SDL_Delay((Uint32)stall_ms);
             }
             waited = (double)SDL_GetPerformanceCounter();
+            lobby_watch_tick();
             shown = net_frame(&input, test_run);
             custom_color_net();
             if (shown) {
+#ifdef MVC2_OSC
+                if (net_watching()) {
+                    osc_update();
+                }
+#endif
                 sdl_audio_frame();
+            } else if (net_watch_paused() == 1) {
+                present_paused();
+                diag_idle();
             } else {
                 /* waiting on the other side: the schedule stays, so that the frames the wait cost are made up,
                    unless the wait is a held frame */
@@ -2190,6 +2264,7 @@ int main(int argc, char** argv) {
                     pace();
                 } else {
                     net_poll();
+                    net_watch_page();
                     SDL_Delay(1);
                     /* but not when this side is ahead: it can't make the wait up, and would leave its frames
                        unshown till net_pace closed the gap (at a session's start, seconds) */
@@ -2201,7 +2276,8 @@ int main(int argc, char** argv) {
             pace_slow = net_fixed ? 0 : net_pace();
             if (net_over()) {
                 if (!test_run) {
-                    if (!net_left_lobby()) {
+                    if (!net_left_lobby() && !(net_ui && net_watch_code()[0] != 0) &&
+                        !(net_watching() && strcmp(net_over_text(), NET_LEFT) == 0)) {
                         /* let go first, or the other side waits till this one has read it */
                         char why[320];
                         snprintf(why, sizeof why, "%s", net_over_text());

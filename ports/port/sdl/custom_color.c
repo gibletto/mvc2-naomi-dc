@@ -3,8 +3,8 @@
  * palettes/ryu.png his for every button without a file of its own.
  *
  * Only what is drawn changes. The game keeps its own colours, so its state, its saves and netplay's checksums are the
- * same with and without them; in a netplay match each player's are sent to the other. As a frame's palettes are made
- * ready to draw (nl_palette_show), a line that holds a fighter's own colours gets the player's instead, darkened when
+ * same with and without them; in a netplay match each player's are sent to the other, and kept
+ * in its replay. As a frame's palettes are made ready to draw (nl_palette_show), a line that holds a fighter's own colours gets the player's instead, darkened when
  * the game has darkened it for a hyper combo, and faded or lit where the game does that. A flash of one colour or two
  * has the game's own colours, whoever it is, and keeps them
  */
@@ -151,7 +151,7 @@ static int fighting(const HOST_FIGHT* f) {
 enum { ROW_BYTES = 23, PIECE_MOST = 3 + ROWS * ROW_BYTES };
 typedef char piece_fits[(int)PIECE_MOST <= (int)SHARE_MOST && (int)TEAM <= (int)SHARE_SLOTS ? 1 : -1];
 
-static COLORS sent[TEAM], theirs[TEAM];
+static COLORS sent[TEAM], theirs[SIDES][TEAM];       /* theirs: by side, as in a match watched both come */
 static int theirs_new;
 
 static int pack(const COLORS* c, uint8_t* p) {
@@ -200,14 +200,47 @@ static int unpack(COLORS* c, const uint8_t* p, int size) {
     return 1;
 }
 
-static void share(int slot, int who, int color) {
+static int share_piece(int slot) {
     uint8_t piece[SHARE_MOST];
+    int n = pack(&sent[slot], piece);
+    if (!net_share(slot, piece, n)) {
+        return 0;
+    }
+    net_share_kept(!net_mine(0), slot, piece, n);
+    return 1;
+}
+
+static void share(int slot, int who, int color) {
     if (sent[slot].who == who && sent[slot].color == color) {
         return;
     }
     read_file(&sent[slot], who, color);
-    if (!net_share(slot, piece, pack(&sent[slot], piece))) {
+    if (!share_piece(slot)) {
         sent[slot].who = -1;    /* tried again */
+    }
+}
+
+static void theirs_clear(void) {
+    int i;
+    for (i = 0; i < TEAM; i++) {
+        theirs[0][i].who = theirs[1][i].who = -1;
+        theirs[0][i].rows = theirs[1][i].rows = 0;
+    }
+    theirs_new = 1;
+}
+
+/* a match watched: both players' colours, as they came to be in it */
+static void watched_colors(void) {
+    uint8_t piece[SHARE_MOST];
+    COLORS c;
+    int n, pl, slot;
+    while ((n = net_watch_color(&pl, &slot, piece)) != 0) {
+        if (n < 0) {
+            theirs_clear();
+        } else if (slot < TEAM && unpack(&c, piece, n)) {
+            theirs[pl][slot] = c;
+            theirs_new = 1;
+        }
     }
 }
 
@@ -216,21 +249,26 @@ void custom_color_net(void) {
     HOST_FIGHT f;
     uint8_t piece[SHARE_MOST];
     COLORS c;
-    int i, n, mine;
+    int i, n, mine, other = net_mine(0);
+    if (net_watching()) {
+        watched_colors();
+        return;
+    }
     if (!net_play() || net_over()) {
         return;
     }
     if (net_share_first()) {
         for (i = 0; i < TEAM; i++) {
-            sent[i].who = theirs[i].who = -1;
-            sent[i].rows = theirs[i].rows = 0;
+            sent[i].who = -1;
+            sent[i].rows = 0;
         }
-        theirs_new = 1;
+        theirs_clear();
     }
     for (i = 0; i < TEAM; i++) {
         static int said;
         if ((n = net_shared(i, piece)) > 0 && unpack(&c, piece, n)) {
-            theirs[i] = c;
+            theirs[other][i] = c;
+            net_share_kept(other, i, piece, n);
             theirs_new = 1;
             if (c.rows != 0 && said < 40) {
                 said++;
@@ -243,7 +281,7 @@ void custom_color_net(void) {
         for (i = 0; i < TEAM; i++) {
             if (sent[i].who >= 0) {
                 sent[i].rows = 0;
-                net_share(i, piece, pack(&sent[i], piece));
+                share_piece(i);
                 sent[i].who = -1;
             }
         }
@@ -275,14 +313,14 @@ void custom_color_net(void) {
 /* a player's colours: this side's from the file, the other side's as they came */
 static void load(int no, int who, int color) {
 #ifdef MVC2_NETPLAY
-    if (net_play() && !net_mine(no % SIDES)) {
+    if (net_watching() || (net_play() && !net_mine(no % SIDES))) {
         int i;
         memset(&player[no], 0, sizeof player[no]);
         player[no].who = who;
         player[no].color = color;
         for (i = 0; i < TEAM; i++) {
-            if (theirs[i].who == who && theirs[i].color == color) {
-                player[no] = theirs[i];
+            if (theirs[no % SIDES][i].who == who && theirs[no % SIDES][i].color == color) {
+                player[no] = theirs[no % SIDES][i];
             }
         }
         return;
@@ -434,8 +472,8 @@ static void take(uint16_t* line, int at, const HOST_FIGHTER* w, const COLORS* c)
 /* whether a side's own colours are shown: its own player's, and with all the other player's or the computer's */
 static int wanted(int s, const HOST_TEAM* t) {
 #ifdef MVC2_NETPLAY
-    if (net_play()) {
-        return shown == ALL || net_mine(s);
+    if (net_play() || net_watching()) {
+        return shown == ALL || (net_play() && net_mine(s));
     }
 #endif
     return shown == ALL || !t->cpu;
@@ -472,7 +510,7 @@ static void show(uint16_t* lines) {
     if (theirs_new) {
         theirs_new = 0;
         for (i = 0; i < PLAYERS; i++) {
-            if (!net_mine(i % SIDES)) {
+            if (net_watching() || !net_mine(i % SIDES)) {
                 player[i].who = -1;     /* looked up again */
             }
         }

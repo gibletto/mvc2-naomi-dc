@@ -7,6 +7,7 @@
 #define LOBBY_H
 
 #define LOBBY_GAMES 200     /* players listed at most */
+#define LOBBY_REPLAYS 30
 #define LOBBY_NAME 17       /* a player's name, with its 0 */
 #define ROOM_LETTERS "BCDFGHJKLMNPQRSTVWXZ"     /* those of a private lobby's code */
 #define ROOM_CODE 6
@@ -20,12 +21,16 @@ enum {
     LOBBY_MATCHED           /* a match to play: the meeting is set */
 };
 
-enum { LOBBY_OPEN, LOBBY_IDLE, LOBBY_BUSY, LOBBY_PLAYING };
+enum { LOBBY_OPEN, LOBBY_IDLE, LOBBY_LIVE, LOBBY_BUSY, LOBBY_PLAYING };      /* LIVE: not a player but a match to watch */
 enum { IGNORE_NO, IGNORE_SESSION, IGNORE_ALWAYS };      /* till the program ends; for good, on every device */
 
 typedef struct {
     int doing;              /* LOBBY_OPEN: hosting, LOBBY_IDLE: takes challenges; only these have version, mode and edition */
-    char id[12], name[LOBBY_NAME], region[4], version[20], mode[12], edition[12];
+    char id[16], name[LOBBY_NAME], region[4], version[20], mode[12], edition[12];
+    char tags[32];          /* its settings to know before joining: 3on3 or single, and bosses, with commas between */
+    char other[LOBBY_NAME]; /* a match's: name is the host, this the joiner, each "" when they're anonymous */
+    int watching;           /* and how many watch it */
+    int games, minutes;     /* a replay's: how many games it has, and how long ago it was */
     int ignored;            /* IGNORE_*: this side's choice, that they can't ask it to play */
     int asks_direct;        /* who asks to join: they'd like to play without the relay */
     int ping, direct;       /* the server's guesses in ms, through the relay and straight to each other; 0 for none */
@@ -45,6 +50,8 @@ void lobby_room_make(void);
 void lobby_room_join(const char* code);     /* ROOM_CODE of ROOM_LETTERS */
 void lobby_room_leave(void);                /* back to the public lobby */
 const char* lobby_room(void);               /* its code, or "" in the public one */
+int lobby_maker(void);                      /* this side made it, so it can put others out */
+void lobby_kick(const LOBBY_GAME* g);       /* out of it, and not let in again */
 int lobby_games(void);                      /* the others there: in the order above */
 const LOBBY_GAME* lobby_game(int i);
 int lobby_same(const LOBBY_GAME* g);        /* its version is this one's */
@@ -55,6 +62,15 @@ int lobby_hosting(void);
 void lobby_relist(void);                    /* a setting changed: the others hear of it once it stays put */
 void lobby_join(int i, int direct);         /* that player's game, or a challenge to them; direct: without the relay if they
                                                agree, for this match */
+void lobby_watch(int i);                    /* a match in the list: the front hears of it from lobby_watch_wanted */
+void lobby_replays_ask(void);               /* the newest matches to watch again */
+int lobby_replays(void);                    /* how many came, or -1 while they're on their way */
+const LOBBY_GAME* lobby_replay(int i);
+void lobby_replay_watch(int i, int game);   /* from its game's start: 1 is the first */
+const char* lobby_watch_wanted(void);       /* its code, once; or NULL */
+void lobby_watch_open(const char* code);    /* what net_play.h's net_watch_* get to play, brought by each lobby_watch_tick */
+void lobby_watch_tick(void);
+void lobby_watch_close(void);
 const LOBBY_GAME* lobby_asking(void);             /* whose game this side is joining, or NULL */
 void lobby_cancel(void);
 const LOBBY_GAME* lobby_asked(void);        /* who asks to join this side's game (id, name and region), or NULL */

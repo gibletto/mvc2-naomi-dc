@@ -1264,3 +1264,11 @@ int nlObjPutLoadTexture(int* obj, const NLthd* thd) {
     }
     return 0;
 }
+
+void nl_obj_drawing(NL_ADD add) {
+    add(&light, sizeof light, "light");
+    add(&global_ambience, sizeof global_ambience, "ambience");
+    add(&trnsl_blend, sizeof trnsl_blend, "blend");
+    add(last_face, sizeof last_face, "faces");
+    add(&near_w, sizeof near_w, "near");
+}

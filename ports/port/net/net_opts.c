@@ -102,6 +102,14 @@ void net_opt_direct_turn(void) {
     config_set("net_direct", net_opt_direct() ? "off" : "on");
 }
 
+int net_opt_watch(void) {
+    return config_get("net_watch") == NULL || strcmp(config_get("net_watch"), "off") != 0;
+}
+
+void net_opt_watch_turn(void) {
+    config_set("net_watch", net_opt_watch() ? "off" : "on");
+}
+
 uint32_t net_ping_color(int ms) {
     return ms <= 60 ? 0xFF87E05Fu : ms <= 120 ? 0xFFFFE040u : 0xFFFF7060u;
 }

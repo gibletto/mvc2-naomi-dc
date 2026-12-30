@@ -393,7 +393,7 @@ else()
     set(FRONT_SOURCES ${PORT}/sdl/main_sdl.c ${PORT}/sdl/hunt.c ${PORT}/sdl/start.c ${PORT}/sdl/input_sdl.c ${PORT}/sdl/menu_sdl.c
         ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/test_mode.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/menu_look.c
         ${PORT}/sdl/menu_words.c ${PORT}/sdl/diag.c ${PORT}/sdl/update_check.c ${PORT}/sdl/update_install.c
-        ${PORT}/sdl/color_file.c ${PORT}/sdl/custom_color.c ${PORT}/sdl/pad_fix.c)
+        ${PORT}/sdl/color_file.c ${PORT}/sdl/custom_color.c ${PORT}/sdl/pad_fix.c ${PORT}/sdl/web_links.c)
     # the update check knows the build's version (a release's 0.9.8; dev, or a commit's, checks nothing)
     if(DEFINED MVC2_VERSION)
         set_property(SOURCE ${PORT}/sdl/update_check.c APPEND PROPERTY COMPILE_DEFINITIONS MVC2_VERSION_STR="${MVC2_VERSION}")
@@ -807,10 +807,10 @@ function(mvc2_executable TARGET)
     endif()
     if(MVC2_NETPLAY)
         set(NET_SOURCES ${PORT}/net/net_play.c ${PORT}/net/net_udp.c ${PORT}/net/net_code.c ${PORT}/net/net_relay.c
-            ${PORT}/net/lobby_relay.c ${PORT}/net/lobby_turn.c ${PORT}/net/net_turn.c
+            ${PORT}/net/net_replay.c ${PORT}/net/lobby_relay.c ${PORT}/net/lobby_turn.c ${PORT}/net/net_turn.c
             ${PORT}/ext/monocypher/monocypher.c)
         set(LOBBY_SOURCES ${PORT}/net/lobby.c ${PORT}/net/lobby_link.c ${PORT}/net/qr.c ${PORT}/net/net_opts.c
-            ${PORT}/net/net_stats.c ${PORT}/net/net_report.c ${PORT}/net/lobby_report.c
+            ${PORT}/net/net_stats.c ${PORT}/net/net_report.c ${PORT}/net/lobby_report.c ${PORT}/net/lobby_tv.c
             ${PORT}/sdl/lobby_view.c)
         if(MVC2_VERSION)
             set_source_files_properties(${PORT}/net/lobby.c PROPERTIES COMPILE_DEFINITIONS MVC2_VERSION_STR="${MVC2_VERSION}")

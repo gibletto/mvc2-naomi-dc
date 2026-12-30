@@ -164,3 +164,8 @@ void nlDispStripTexOfs(int num, const NLVERTEX03* vt, int txtnum) {
 void nlDispStripTexOfsTrnsl(int num, const NLVERTEX03* vt, int txtnum) {
     strip_tex(num, vt, txtnum, 1, 1);
 }
+
+void nl_strip_drawing(NL_ADD add) {
+    add(&disp_coord, sizeof disp_coord, "strip coord");
+    add(&disp_palette, sizeof disp_palette, "strip palette");
+}

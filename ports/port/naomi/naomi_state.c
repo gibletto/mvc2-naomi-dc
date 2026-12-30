@@ -611,22 +611,10 @@ void state_save(STATE* s) {
     s->frame = host_frame();
 }
 
-int state_load(const STATE* s) {
+/* what a save copied, back in its place */
+static void put_back(const STATE* s) {
     const unsigned char* at = s->data;
     int i;
-    /* a saved stack is never empty (it starts with the wait's jump buffer) nor more than is kept */
-    if (s->stack == 0 || s->stack > stack_most) {
-        host_log("state: no sane state to load (frame %u, %lu bytes of stack)", s->frame, (unsigned long)s->stack);
-        return 0;
-    }
-    if (undo) {
-        uint64_t t = now_ticks();
-        if (!state_undo_back(s->mark)) {
-            host_log("state: the undo log can't go back to frame %u", s->frame);
-            return 0;
-        }
-        back_ticks += now_ticks() - t;
-    }
     for (i = 0; i < nregions; i++) {
         if (!region[i].live) {
             memcpy(region[i].p, at, region[i].n);
@@ -641,7 +629,90 @@ int state_load(const STATE* s) {
     if (state_loaded != NULL) {
         state_loaded();
     }
+}
+
+int state_load(const STATE* s) {
+    /* a saved stack is never empty (it starts with the wait's jump buffer) nor more than is kept */
+    if (s->stack == 0 || s->stack > stack_most) {
+        host_log("state: no sane state to load (frame %u, %lu bytes of stack)", s->frame, (unsigned long)s->stack);
+        return 0;
+    }
+    if (undo) {
+        uint64_t t = now_ticks();
+        if (!state_undo_back(s->mark)) {
+            host_log("state: the undo log can't go back to frame %u", s->frame);
+            return 0;
+        }
+        back_ticks += now_ticks() - t;
+    }
+    put_back(s);
     return 1;
+}
+
+static unsigned char* drawing_to;
+static const unsigned char* drawing_from;
+static size_t drawing_n;
+
+static void drawing_piece(void* p, size_t n, const char* name) {
+    (void)name;
+    if (drawing_to != NULL) {
+        memcpy(drawing_to + drawing_n, p, n);
+    }
+    if (drawing_from != NULL) {
+        memcpy(p, drawing_from + drawing_n, n);
+    }
+    drawing_n += n;
+}
+
+size_t state_drawing(unsigned char* to, const unsigned char* from) {
+    drawing_to = to, drawing_from = from, drawing_n = 0;
+    nl_drawing(drawing_piece);
+    return drawing_n;
+}
+
+static size_t live_bytes(void) {
+    size_t n = 0;
+    int i;
+    for (i = 0; i < nregions; i++) {
+        n += region[i].live ? region[i].n : 0;
+    }
+    return n;
+}
+
+STATE* state_whole(void) {
+    STATE* s = host_try_malloc(state_most() + live_bytes() + state_drawing(NULL, NULL));
+    unsigned char* at;
+    int i;
+    if (s == NULL) {
+        return NULL;
+    }
+    s->tag = -1;
+    state_save(s);
+    at = s->data + fixed_bytes + stack_most;
+    for (i = 0; i < nregions; i++) {
+        if (region[i].live) {
+            memcpy(at, region[i].p, region[i].n);
+            at += region[i].n;
+        }
+    }
+    state_drawing(at, NULL);
+    return s;
+}
+
+void state_whole_load(const STATE* s) {
+    const unsigned char* at = s->data + fixed_bytes + stack_most;
+    int i;
+    for (i = 0; i < nregions; i++) {
+        size_t k, n;
+        for (k = 0; region[i].live && k < region[i].n; k += n, at += n) {
+            n = region[i].n - k < 4096 ? region[i].n - k : 4096;
+            if (memcmp(region[i].p + k, at, n) != 0) {      /* the log sees each page written */
+                memcpy(region[i].p + k, at, n);
+            }
+        }
+    }
+    put_back(s);
+    state_drawing(NULL, at);
 }
 
 int state_stops(void) {

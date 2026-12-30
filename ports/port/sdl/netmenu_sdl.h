@@ -25,6 +25,7 @@ int netmenu_in_lobby(void);                 /* its screens are up: they take eve
 int netmenu_left(void);                     /* 1 once: the lobby was left for the game, so the menu closes */
 void netmenu_lobby_mouse(int click, int x, int y);
 void netmenu_draw(uint32_t* frame, int w, int h, int line_h, int foot);     /* under the menu's tab bar */
+void netmenu_catch_up_draw(uint32_t* frame, int w, int h, int percent);     /* a match watched, on its way to where it starts */
 void netmenu_lobby_draw(uint32_t* frame, int w, int h);
 int netmenu_lobby_event(const SDL_Event* e);   /* 0: the player gave up */
 void netmenu_said_draw(uint32_t* frame, int w, int h, const char* text, int back);

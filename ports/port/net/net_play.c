@@ -47,6 +47,14 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(p) _mkdir(p)
+#else
+#include <sys/stat.h>
+#define make_dir(p) mkdir((p), 0755)
+#endif
+
 #include "gekkonet.h"
 #include "monocypher.h"
 #include "naomi_host.h"
@@ -55,6 +63,7 @@
 #include "net_udp.h"
 #include "net_code.h"
 #include "net_relay.h"
+#include "net_replay.h"
 #include "lobby_relay.h"
 #include "lobby_turn.h"
 #include "game_id.h"
@@ -88,7 +97,7 @@
 #define PLAYER_BITS (JVS_START | JVS_UP | JVS_DOWN | JVS_LEFT | JVS_RIGHT | JVS_B1 | JVS_B2 | JVS_B3 | JVS_B4 | \
                      JVS_B5 | JVS_B6 | JVS_SERVICE)
 
-enum { OFF, HOST, JOIN, STRESS };
+enum { OFF, HOST, JOIN, STRESS, WATCH };     /* WATCH: a kept match played again (net_replay.c) */
 enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH, M_STATS,
        M_SHARE, M_SHARE_GOT };
 enum { R_FULL = 1, R_VERSION, R_SETTINGS, R_DATA, R_TERMS, R_CODE, R_MOST = R_CODE };     /* a refusal's reason */
@@ -108,6 +117,8 @@ static const NET_FRONT* front;
 static int role = OFF;
 static int cfg_off;         /* --net off: mvc2.cfg's net_host and net_join left alone */
 static char link_code[41];  /* from a mvc2://join/CODE link */
+static char link_room[8];   /* from mvc2://lobby/CODE */
+static int link_lobby;
 static int test;
 static unsigned short port, own_port;
 static char peer[96];       /* the other side, as "ip:port" */
@@ -669,6 +680,8 @@ static uint32_t text_ip(const char* text) {
     return a << 24 | b << 16 | c << 8 | d;
 }
 
+static uint32_t peer_image[2];      /* the other side's, for a kept match */
+
 /* each side's executable's place, where a number in the state may be a pointer there (state_checksum) */
 static int put_image(unsigned char* p) {
     uint32_t lo, hi;
@@ -684,6 +697,7 @@ static int got_image(const unsigned char* p) {
         return 0;
     }
     state_peer_image(lo, hi);
+    peer_image[0] = lo, peer_image[1] = hi;
     return 1;
 }
 
@@ -1170,26 +1184,76 @@ static int number(const char* s, int lo, int hi, int dflt) {
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-/* mvc2://join/CODE: the code, for the page to show; the player still chooses to join */
-static void link_take(const char* s) {
+static void link_word(const char* s, char* to, size_t size) {
     size_t n = 0;
-    for (; *s != 0 && *s != '/' && *s != '?' && n < sizeof link_code - 1; s++) {
+    for (; *s != 0 && *s != '/' && *s != '?' && n < size - 1; s++) {
         char c = *s >= 'a' && *s <= 'z' ? (char)(*s - 'a' + 'A') : *s;
         if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '-' || c == '.' || c == ':') {
-            link_code[n++] = c;
+            to[n++] = c;
         }
     }
-    link_code[n] = 0;
+    to[n] = 0;
+}
+
+/* mvc2://join/CODE: the code, for the page to show; the player still chooses to join. mvc2://lobby and
+   mvc2://lobby/CODE: the online lobby's screen, or a private lobby's. mvc2://watch/CODE: a match to watch. 0: not a
+   link */
+static char link_watch[24];
+static void watch_word(const char* s, char* to, size_t size);
+
+static int link_take(const char* s) {
+    if (strncmp(s, "mvc2://", 7) != 0) {
+        return 0;
+    }
+    s += 7;
+    if (strncmp(s, "join/", 5) == 0) {
+        link_word(s + 5, link_code, sizeof link_code);
+    } else if (strncmp(s, "lobby", 5) == 0 && (s[5] == 0 || s[5] == '/')) {
+        link_lobby = 1;
+        link_word(s[5] == 0 ? s + 5 : s + 6, link_room, sizeof link_room);
+    } else if (strncmp(s, "watch/", 6) == 0) {
+        watch_word(s + 6, link_watch, sizeof link_watch);
+    }
+    return 1;
 }
 
 const char* net_link(void) {
     return link_code;
 }
 
+const char* net_link_watch(void) {
+    return link_watch;
+}
+
+const char* net_link_lobby(void) {
+    return link_lobby ? link_room : NULL;
+}
+
+static char watch_path[1024];        /* --replay's file */
+static char watch_code[24];          /* --watch's code: a match that comes over the lobby's connection */
+
+/* a watch code, and the game to start from after a slash; else "" */
+static void watch_word(const char* s, char* to, size_t size) {
+    size_t n = strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789"), all = n;
+    if (s[n] == '/' && strspn(s + n + 1, "0123456789") > 0) {
+        all += 1 + strspn(s + n + 1, "0123456789");
+    }
+    snprintf(to, size, "%.*s", n == 12 && all < size ? (int)all : 0, s);
+}
+
 int net_args(int* argc, char** argv) {
     int i, k = 1;
     const char* e = getenv("MVC2_NET_STRESS");
     test = getenv("MVC2_FRAMES") != NULL;
+    if (*argc > 1 && strcmp(argv[1], "--link") == 0) {
+        /* from a web page: the link, and nothing a page might have slipped in after it */
+        if (*argc > 2) {
+            link_take(argv[2]);
+        }
+        *argc = 1;
+        argv[1] = NULL;
+        return 0;
+    }
     for (i = 1; i < *argc; i++) {
         if (strcmp(argv[i], "--host") == 0) {
             role = HOST;
@@ -1197,11 +1261,21 @@ int net_args(int* argc, char** argv) {
             if (i + 1 < *argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') {
                 port = (unsigned short)number(argv[++i], 1, 65535, 7000);
             }
-        } else if (strncmp(argv[i], "mvc2://join/", 12) == 0) {
-            link_take(argv[i] + 12);
+        } else if (link_take(argv[i])) {
+            /* taken */
         } else if (strcmp(argv[i], "--join") == 0 && i + 1 < *argc) {
             role = JOIN;
             snprintf(peer, sizeof peer, "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--replay") == 0 && i + 1 < *argc) {
+            role = WATCH;
+            snprintf(watch_path, sizeof watch_path, "%s", argv[++i]);
+            watch_code[0] = 0;
+        } else if (strcmp(argv[i], "--watch") == 0 && i + 1 < *argc) {
+            role = WATCH;
+            watch_word(argv[++i], watch_code, sizeof watch_code);
+        } else if (strlen(argv[i]) > 5 && strcmp(argv[i] + strlen(argv[i]) - 5, ".m2rp") == 0) {
+            role = WATCH;       /* a replay dropped on the program */
+            snprintf(watch_path, sizeof watch_path, "%.1000s", argv[i]);
         } else if (strcmp(argv[i], "--net") == 0 && i + 1 < *argc && strcmp(argv[i + 1], "off") == 0) {
             cfg_off = 1;
             i++;
@@ -1221,6 +1295,14 @@ int net_args(int* argc, char** argv) {
 
 int net_on(void) {
     return role != OFF;
+}
+
+int net_watching(void) {
+    return role == WATCH;
+}
+
+const char* net_watch_code(void) {
+    return role == WATCH ? watch_code : "";
 }
 
 int net_play(void) {
@@ -1252,6 +1334,538 @@ static void tell_front(const char* text) {
     if (!test && front->tell != NULL) {
         front->tell(text);
     }
+}
+
+/* ---- a match kept, and one watched ---- */
+
+static REPLAY_HEAD watched;
+static STATE* watch_state;          /* for its checksums */
+static unsigned watch_from;         /* MVC2_REPLAY_FROM: the frames before this one run undrawn, as fast as they can */
+#define NEWER "This match needs a newer version of the game: update to watch it."
+static int watch_other;             /* from another build, which may play as this one does */
+static int watch_same;              /* the state's checksums can be compared here (the fight's always can) */
+static unsigned watch_sums, watch_states, watch_bad, watch_first_bad;
+static double watch_skip_ms;
+static FILE* watch_log;             /* MVC2_REPLAY_LOG=file: rollback's checksum of every 16th frame, for any match */
+
+/* replays = on: each match kept in the replays folder beside the game, by when it began. MVC2_REPLAY_SAVE=file: there */
+static void keep_begin(void) {
+    REPLAY_HEAD h;
+    const char* e = getenv("MVC2_REPLAY_SAVE");
+    char name[64];
+    if (role == STRESS) {
+        return;
+    }
+    if (e == NULL && !test && config_get("replays") != NULL && strcmp(config_get("replays"), "on") == 0) {
+        time_t now = time(NULL);
+        make_dir(host_save_path("replays"));
+        strftime(name, sizeof name, "replays/%Y-%m-%d %H%M%S.m2rp", localtime(&now));
+        e = host_save_path(name);
+    }
+    if (e == NULL && !replay_tape_asked()) {
+        return;
+    }
+    memset(&h, 0, sizeof h);
+    h.build = MVC2_GAME_ID;
+    h.data = data_mine;
+    h.clock = shared.clock;
+    h.rate = shared.rate;
+    state_image(&h.image[0][0], &h.image[0][1]);
+    h.image[1][0] = peer_image[0], h.image[1][1] = peer_image[1];
+    h.dc = shared.dc, h.unlock = shared.unlock, h.freeplay = shared.freeplay;
+    h.country = shared.country;
+    h.lockstep = lockstep != 0;
+    h.sum_parts = (uint16_t)sum_parts;
+    replay_save_open(e, &h);
+}
+
+/* ---- a match that comes as it's watched ---- */
+
+enum { BEHIND = 150, TOO_LATE = 600 };     /* frames kept in hand; and how many too many are skipped again */
+static int watch_state_now;         /* what has come of it */
+enum { W_NOTHING, W_HEAD, W_GOING, W_ENDED, W_BAD };
+static int watch_live;              /* at the newest frames, not a kept match's */
+static int watch_dry;               /* out of frames: waits till there are some in hand again */
+static char watch_why[160];
+static int watch_paused, watch_first;
+static int watch_follow;            /* a live one: kept at the newest frames, till the player goes back */
+static uint32_t watch_held;         /* the pads' buttons, to know a press */
+
+int net_watch_head(const unsigned char* p, size_t n) {
+    watch_state_now = watch_state_now == W_NOTHING && replay_live_open(p, n, &watched) ? W_HEAD : W_BAD;
+    return watch_state_now == W_HEAD;
+}
+
+int net_watch_data(const unsigned char* p, size_t n) {
+    if (watch_state_now != W_HEAD && watch_state_now != W_GOING) {
+        return 0;
+    }
+    watch_state_now = replay_live_add(p, n) ? watch_state_now : W_BAD;
+    return watch_state_now != W_BAD;
+}
+
+static unsigned newest_start(void) {
+    return replay_frames() > BEHIND ? replay_frames() - BEHIND : 0;
+}
+
+void net_watch_from(unsigned frame) {
+    if (watch_state_now == W_HEAD) {
+        watch_state_now = W_GOING;
+        watch_live = watch_follow = frame == NET_WATCH_LIVE;
+        watch_from = watch_live ? newest_start() : frame < replay_frames() ? frame : 0;
+    }
+}
+
+void net_watch_end(const char* why) {
+    if (watch_state_now < W_ENDED) {
+        watch_state_now = watch_state_now == W_GOING ? W_ENDED : W_BAD;
+        snprintf(watch_why, sizeof watch_why, "%s", why);
+    }
+}
+
+int net_watch_color(int* pl, int* slot, void* piece) {
+    if (role != WATCH || !booted) {
+        return 0;
+    }
+    if (watch_first) {
+        watch_first = 0;
+        return -1;
+    }
+    return replay_color(next, pl, slot, piece);
+}
+
+unsigned net_watch_frame(void) {
+    return next;
+}
+
+int net_watch_paused(void) {
+    return role == WATCH ? watch_paused : 0;
+}
+
+void net_watch_pause(void) {
+    if (role == WATCH && booted && !over && next >= watch_from) {
+        watch_paused = watch_paused ? 0 : 2;
+        host_log(watch_paused ? "replay: paused at frame %u" : "replay: on again at frame %u", next);
+    }
+}
+
+/* ---- going back and on in it: the state kept as it plays, loaded again, and the frames from there run undrawn ---- */
+
+enum { POINT_EACH = 600, POINTS = 60, SAME = 90 };     /* the undo log goes back 64 saves */
+enum { MOVE_SECONDS = 10, MOVE_AGAIN = 300, RESTART_MS = 800, DOWN_MS = 800, SETTLE_MS = 400, SHOWN_MS = 2000,
+       QUIET_MS = 400 };
+typedef struct {
+    STATE* state;
+    unsigned char* drawing;     /* state_drawing's */
+    uint32_t changes;           /* nl_tex_changes then: it's no good once the textures have changed */
+} POINT;
+static POINT points[POINTS];    /* the oldest first */
+static STATE* point_start;      /* the first frame's, whole: from there every texture is loaded again */
+static int npoints;
+static int points_on;
+static unsigned move_base;                  /* the frame a move's undrawn frames began at */
+static double moved_at, start_at, again_at, down_at;    /* ms: the last move; START, LEFT or RIGHT, and DOWN pressed */
+static int aiming, aim_newest;              /* LEFT and RIGHT have chosen aim; aim_newest: as far on as there is */
+static unsigned aim;
+static double aimed_at;
+
+static void points_free(void) {
+    int i;
+    for (i = 0; i < POINTS; i++) {
+        free(points[i].state);
+        free(points[i].drawing);
+        memset(&points[i], 0, sizeof points[i]);
+    }
+    free(point_start);
+    point_start = NULL;
+    npoints = 0;
+}
+
+/* before a frame: its state kept, when it's one to go back to */
+static void point_keep(void) {
+    POINT p;
+    if (next == 0 && point_start == NULL) {
+        point_start = state_whole();
+    }
+    if (!points_on || next == 0 || next % POINT_EACH != 0 ||
+        (npoints > 0 && state_tag_of(points[npoints - 1].state) >= (int)next)) {
+        return;
+    }
+    if (npoints == POINTS) {
+        p = points[0];
+        memmove(points, points + 1, (POINTS - 1) * sizeof *points);
+        points[--npoints] = p;
+    }
+    p = points[npoints];
+    p.state = p.state != NULL ? p.state : state_new();
+    p.drawing = p.drawing != NULL ? p.drawing : malloc(state_drawing(NULL, NULL));
+    p.changes = nl_tex_changes;
+    points[npoints] = p;
+    if (p.state != NULL && p.drawing != NULL) {
+        npoints++;
+        state_save(p.state);
+        state_tag(p.state, (int)next);
+        state_drawing(p.drawing, NULL);
+    }
+}
+
+/* the frame to on the screen next */
+static void watch_move(unsigned to) {
+    unsigned was = next;
+    double t0 = now_ms();
+    if (to < next) {
+        const POINT* p = NULL;
+        while (npoints > 0 && p == NULL) {
+            p = &points[npoints - 1];
+            if (state_tag_of(p->state) > (int)to || p->changes != nl_tex_changes || !state_load(p->state)) {
+                npoints--;
+                p = NULL;
+            }
+        }
+        if (p != NULL) {
+            state_drawing(NULL, p->drawing);
+            next = (unsigned)state_tag_of(p->state);
+        } else if (point_start != NULL) {
+            state_whole_load(point_start);
+            next = 0;
+        } else {
+            return;
+        }
+        replay_back();
+        watch_first = 1;
+    }
+    watch_from = to, move_base = next;
+    watch_skip_ms = 0;
+    moved_at = now_ms();
+    watch_paused = watch_paused != 0 ? 2 : 0;       /* the pause on the new frame */
+    host_log("replay: from frame %u to %u, by way of %u (%.0f ms)", was, to, next, moved_at - t0);
+}
+
+/* LEFT and RIGHT: where to is shown at once, and gone to when the presses stop */
+static void watch_step(int way) {
+    unsigned by = (unsigned)(MOVE_SECONDS * (shared.rate / 1000.0) + 0.5), have = replay_frames();
+    unsigned at = aiming ? aim : next < watch_from ? watch_from : next;
+    unsigned end = watch_live && watch_state_now == W_GOING ? newest_start() : have > by / 5 ? have - by / 5 : 0;
+    aim = way < 0 ? (at > by ? at - by : 0) : at + by < end ? at + by : end > at ? end : at;
+    aim_newest = way > 0 && at + by >= end && watch_live;
+    aiming = 1;
+    aimed_at = now_ms();
+}
+
+static void watch_settle(void) {
+    aiming = 0;
+    watch_follow = aim_newest;
+    if (aim > next + SAME || aim + SAME < next) {       /* a LEFT and a RIGHT make none */
+        watch_move(aim);
+    } else {
+        moved_at = now_ms();
+    }
+}
+
+static void watch_over(const char* text);
+
+/* the pads' buttons, before a turn */
+static void watch_buttons(uint32_t held) {
+    uint32_t pressed = held & ~watch_held;
+    double t = now_ms();
+    watch_held = held;
+    if (pressed & JVS_START) {
+        net_watch_pause();
+        start_at = t;
+    } else if ((held & JVS_START) && start_at != 0 && t - start_at >= RESTART_MS) {
+        start_at = 0;
+        watch_paused = watch_follow = aiming = 0;
+        watch_move(0);
+    }
+    if (!(held & JVS_START)) {
+        start_at = 0;
+    }
+    if (pressed & JVS_DOWN) {
+        down_at = t;
+    } else if (!(held & JVS_DOWN)) {
+        down_at = 0;
+    } else if (down_at != 0 && t - down_at >= DOWN_MS) {
+        watch_over(NET_LEFT);
+        return;
+    }
+    if ((pressed & (JVS_LEFT | JVS_RIGHT)) || ((held & (JVS_LEFT | JVS_RIGHT)) && again_at != 0 && t >= again_at)) {
+        again_at = t + (pressed & (JVS_LEFT | JVS_RIGHT) ? 2 : 1) * MOVE_AGAIN;
+        watch_step(held & JVS_LEFT ? -1 : 1);
+    }
+    if (!(held & (JVS_LEFT | JVS_RIGHT))) {
+        again_at = 0;
+        if (aiming && t - aimed_at >= SETTLE_MS) {
+            watch_settle();
+        }
+    }
+}
+
+/* MVC2_REPLAY_MOVE=AT:TO,...: a test's moves, each once, in turn */
+static void watch_test_moves(void) {
+    static const char* e;
+    static int read;
+    unsigned at, to;
+    if (!read) {
+        read = 1;
+        e = getenv("MVC2_REPLAY_MOVE");
+    }
+    if (e != NULL && sscanf(e, "%u:%u", &at, &to) == 2 && next == at) {
+        e = strchr(e, ',');
+        e = e != NULL ? e + 1 : NULL;
+        watch_move(to);
+    }
+}
+
+int net_watch_progress(int* at, int* of) {
+    double rate = shared.rate / 1000.0;
+    if (role != WATCH || !booted || over || rate <= 0 ||
+        !(watch_paused || aiming || (moved_at != 0 && now_ms() - moved_at < SHOWN_MS))) {
+        return 0;
+    }
+    *at = (int)((aiming ? aim : next < watch_from ? watch_from : next) / rate);
+    *of = (int)(replay_frames() / rate);
+    return 1;
+}
+
+int net_watch_skipping(void) {
+    if (role != WATCH || !booted || over || next >= watch_from || (moved_at != 0 && now_ms() - moved_at < QUIET_MS)) {
+        return -1;
+    }
+    return (int)((next - move_base) * 100.0 / (watch_from - move_base));
+}
+
+/* the front brings it in while it waits; 0 when it's given up or can't be had */
+static int watch_wait(void) {
+    watch_state_now = W_NOTHING, watch_dry = 0, watch_why[0] = 0;
+    if (front->title != NULL) {
+        front->title("Marvel vs. Capcom 2: watching a match");
+    }
+    while (watch_state_now < W_GOING) {
+        if (front->waiting != NULL && !front->waiting()) {
+            return 0;
+        }
+        front->sleep_ms(5);
+    }
+    if (watch_state_now == W_BAD) {
+        tell_front(watched.newer ? NEWER : watch_why[0] != 0 ? watch_why : "This match couldn't be read.");
+        return 0;
+    }
+    return 1;
+}
+
+/* the match's settings from the file, each checked, before the game starts */
+static int watch_start(void) {
+    const char* e = getenv("MVC2_REPLAY_FROM");
+    uint32_t lo, hi;
+    int other;
+    if (watch_code[0] != 0) {
+        if (!watch_wait()) {
+            return 0;
+        }
+    } else if (!replay_open(watch_path, &watched)) {
+        tell_front(watched.newer ? NEWER : "This replay couldn't be read.");
+        return 0;
+    }
+    watch_other = watched.build != MVC2_GAME_ID;
+    if (watch_other) {
+        host_log("replay: from another build: played for as long as its checksums agree");
+    }
+    if (watched.dc > 1 || watched.country > 4 || watched.clock < CLOCK_LO || watched.clock > CLOCK_HI ||
+        watched.rate < RATE_LO || watched.rate > RATE_HI) {
+        tell_front("This replay couldn't be read.");
+        return 0;
+    }
+    if (!game_take(watched.dc)) {
+        tell_front(watched.dc ? "This replay is of the Dreamcast version, whose data isn't here."
+                              : "This replay is of the arcade version, whose data isn't here.");
+        return 0;
+    }
+    shared.dc = watched.dc, shared.unlock = watched.unlock, shared.freeplay = watched.freeplay;
+    shared.country = watched.country;
+    shared.clock = watched.clock, shared.rate = watched.rate;
+    lockstep = watched.lockstep;
+    sum_parts = watched.sum_parts;
+    /* the state's checksums leave out numbers that may be pointers on either side, so only a host at one of the two
+       places, with the other as its peer, makes the same. Delay-based play's are of what drawing writes too, which
+       frames skipped leave out */
+    state_image(&lo, &hi);
+    other = watched.image[0][0] == lo && watched.image[0][1] == hi;
+    lo = watched.image[other][0], hi = watched.image[other][1];
+    if (getenv("MVC2_REPLAY_PEER") != NULL) {      /* LO,HI: another host's, for the same sums as there */
+        unsigned at[2] = { lo, hi };
+        sscanf(getenv("MVC2_REPLAY_PEER"), "%x,%x", &at[0], &at[1]);
+        lo = at[0], hi = at[1];
+    }
+    if (hi >= lo && hi - lo <= IMAGE_MOST) {
+        state_peer_image(lo, hi);
+    }
+    state_image(&lo, &hi);
+    host_log("replay: this program at %X,%X", (unsigned)lo, (unsigned)hi);
+    watch_same = !watch_other && lo == watched.image[!other][0] && hi == watched.image[!other][1];
+    if (watch_code[0] == 0) {
+        watch_from = e != NULL ? (unsigned)strtoul(e, NULL, 10) : 0;
+        watch_state_now = W_ENDED, watch_live = watch_dry = 0;
+        snprintf(watch_why, sizeof watch_why, "The replay has ended.");
+    }
+    watch_paused = 0, watch_first = 1, watch_held = ~0u;
+    watch_follow &= watch_live;
+    move_base = 0, moved_at = start_at = again_at = down_at = 0;
+    aiming = 0;
+    watch_log = getenv("MVC2_REPLAY_LOG") != NULL ? fopen(getenv("MVC2_REPLAY_LOG"), "w") : NULL;
+    watch_same = watch_same && !(lockstep && (watch_from > 0 || watch_log != NULL)) && getenv("MVC2_REPLAY_PEER") == NULL &&
+                 getenv("MVC2_FRAMES") != NULL;     /* a test's: its saves would leave the log none for going back */
+    points_on = !watch_same && watch_log == NULL;
+    watch_sums = watch_states = watch_bad = 0;
+    watch_skip_ms = 0;
+    host_shared_clock = shared.clock;
+    host_frame_us = (uint32_t)(1000000.0 / (shared.rate / 1000.0) + 0.5);
+    host_saves_off = 1;
+    if (front->set_rate != NULL) {
+        front->set_rate(shared.rate / 1000.0);
+    }
+    if (front->title != NULL) {
+        front->title(watch_live ? "Marvel vs. Capcom 2: watching a match" : "Marvel vs. Capcom 2: a replay");
+    }
+    return 1;
+}
+
+static void watch_over(const char* text) {
+    snprintf(over_text, sizeof over_text, "%s", text);
+    over = 1;
+}
+
+/* a frame's checksums against the match's */
+static void watch_check(unsigned f, const HOST_FIGHT* fight) {
+    uint32_t was, state_was, now = replay_fight_sum(fight), state = 0;
+    int bad;
+    if (watch_log != NULL && f % 16 == 0) {
+        state_save(watch_state);
+        fprintf(watch_log, "%u %08X %08X\n", f, (unsigned)state_checksum(watch_state), (unsigned)now);
+    }
+    if (state_sums_only && watch_same) {
+        state = state_sum_rolling(f, (unsigned)sum_parts);      /* a part a frame, so every frame */
+    }
+    if (!replay_sums(f, &was, &state_was)) {
+        return;
+    }
+    watch_sums++;
+    bad = now != was;
+    if (watch_same && state_was != 0) {
+        if (!state_sums_only) {
+            state_save(watch_state);
+            state = state_checksum(watch_state);
+        }
+        watch_states++;
+        bad |= state != state_was;
+    }
+    if (bad && watch_bad++ == 0) {
+        watch_first_bad = f;
+        host_log("replay: frame %u differs: the fight %08X here, %08X in the match; the state %08X, %08X", f,
+                 (unsigned)now, (unsigned)was, (unsigned)state, (unsigned)state_was);
+    }
+}
+
+/* 0 while the next frame isn't there to play, with a few after it: a wait now and then, not a stop at every frame */
+static int watch_has(void) {
+    unsigned have = replay_frames();
+    if (watch_state_now != W_GOING) {
+        return 1;
+    }
+    watch_dry = next >= have || (watch_dry && have - next < BEHIND);
+    if (watch_follow && have > next + TOO_LATE && next >= watch_from) {
+        watch_from = newest_start(), move_base = next;
+        watch_skip_ms = 0;
+    }
+    return !watch_dry;
+}
+
+/* the frames of a kept match, one a turn: 1 when one was shown */
+static int watch_turn(HOST_INPUT* in) {
+    double t0 = now_ms();
+    int skipping, stopping;
+    if (!booted) {
+        memset(in, 0, sizeof *in);
+        data_mine = game_data_id();
+        naomi_run_frame();
+        booted = 1;
+        state_sums_only = lockstep && watch_same;
+        points_on = points_on && !state_sums_only;
+        if (!state_init() || (!state_sums_only && (watch_state = state_new()) == NULL)) {
+            watch_over("This replay couldn't be started.");
+        } else if (data_mine != watched.data) {
+            watch_over("This replay was made with other game data than yours.");
+        }
+        points_on = points_on && state_most() < 4u << 20;       /* more: there's no undo log, and each would be all of it */
+        return 1;
+    }
+    if (over) {
+        return 0;
+    }
+    stopping = watch_paused == 2;
+    watch_buttons(in->player[0] | in->player[1]);
+    if (over || watch_paused == 1 || !watch_has()) {
+        return 0;
+    }
+    if (stopping && watch_paused == 2 && next >= watch_from) {
+        watch_paused = 1;
+    }
+    do {
+        watch_test_moves();
+        point_keep();
+        skipping = next < watch_from;
+        if (!replay_frame(next, in->player, &in->coin)) {
+            watch_over(watch_state_now == W_BAD ? "This match couldn't be read." : watch_why);
+            return 0;
+        }
+        in->player[0] &= PLAYER_BITS, in->player[1] &= PLAYER_BITS;
+        in->test = 0;
+        input_opposites(in);
+        board_resim = skipping;
+        /* the last ones drawn, as the next frame's drawing starts from what theirs left (draw_wrap.c) */
+        board_resim_draws = skipping && next + 2 >= watch_from;
+        naomi_run_frame();
+        board_resim = board_resim_draws = 0;
+        if (board_program() != NULL && board_program()->fight != NULL) {
+            HOST_FIGHT now;
+            memset(&now, 0, sizeof now);
+            board_program()->fight(&now);
+            if (front->fought != NULL) {
+                front->fought(next, &now);
+            }
+            watch_check(next, &now);
+        }
+        next++;
+        if (watch_other && watch_bad > 0) {
+            watch_over("This match can't be shown any further: it was played on another version of the game.");
+            return 0;
+        }
+        if (skipping && next == watch_from) {
+            watch_skip_ms += now_ms() - t0;
+            host_log("replay: %u frames skipped in %.0f ms", next, watch_skip_ms);
+            return 0;
+        }
+    } while (skipping && now_ms() - t0 < 50);
+    watch_skip_ms += skipping ? now_ms() - t0 : 0;
+    return !skipping;
+}
+
+static void watch_close(void) {
+    if (role == WATCH && booted && replay_frames() > 0) {
+        host_log("replay: %u of %u frames played, %u checksums (%u of the whole state), %u different", next,
+                 replay_frames(), watch_sums, watch_states, watch_bad);
+        if (watch_bad > 0) {
+            host_log("replay: it went its own way by frame %u", watch_first_bad);
+        }
+    }
+    if (watch_log != NULL) {
+        fclose(watch_log);
+        watch_log = NULL;
+    }
+    free(watch_state);
+    watch_state = NULL;
+    watch_from = 0;
+    points_free();
+    replay_close();
 }
 
 int net_start(const NET_FRONT* f) {
@@ -1286,6 +1900,9 @@ int net_start(const NET_FRONT* f) {
     if (role == STRESS) {
         host_saves_off = 1;     /* the check leaves the player's saves alone */
         return 1;
+    }
+    if (role == WATCH) {
+        return watch_start();
     }
     e = getenv("MVC2_NET_DELAY") != NULL ? getenv("MVC2_NET_DELAY") : config_get("net_delay");
     delay_lean = e == NULL ? 0 : strcmp(e, "auto_delay") == 0 ? 1 : strcmp(e, "auto_rollback") == 0 ? -1 : 0;
@@ -1594,7 +2211,7 @@ int net_start(const NET_FRONT* f) {
 }
 
 void net_settings(int* unlock, int* freeplay, int* country) {
-    if (net_play()) {
+    if (net_play() || role == WATCH) {
         *unlock = shared.unlock;
         *freeplay = shared.freeplay;
         *country = shared.country;
@@ -1670,6 +2287,7 @@ static int start_session(void) {
     gekko_set_local_delay(gs, local, (unsigned char)delay);
     gekko_set_input_prediction_window(gs, (unsigned char)window);
     session_at = now_ms();
+    keep_begin();
     host_log("netplay: session with %s, player %d, %u KB a state", peer, local + 1, (unsigned)(c.state_size >> 10));
     return 1;
 }
@@ -1876,6 +2494,9 @@ int net_frame(HOST_INPUT* in, int test_run) {
     GekkoGameEvent** ev;
     int n, i, shown = 0;
     unsigned resim_before = st.resim;
+    if (role == WATCH) {
+        return watch_turn(in);
+    }
     if (!booted) {
         /* the game's first frame before the session, so that it waits where a state can be kept */
         if (role != STRESS) {
@@ -1945,19 +2566,27 @@ int net_frame(HOST_INPUT* in, int test_run) {
             if (front->again != NULL) {     /* a test script's writes to this frame, again after a load */
                 front->again(f);
             }
+            replay_save_frame(f, in->player, in->coin);
             board_resim = again;
             board_resim_draws = again && !again_follows(ev, i + 1, n);
             naomi_run_frame();
             board_resim = board_resim_draws = 0;
-            if (front->fought != NULL && board_program() != NULL && board_program()->fight != NULL) {
+            if ((front->fought != NULL || f % REPLAY_EACH == 0) && board_program() != NULL &&
+                board_program()->fight != NULL) {
                 HOST_FIGHT now;
                 memset(&now, 0, sizeof now);
                 board_program()->fight(&now);
-                front->fought(f, &now);
+                replay_save_fight(f, &now);
+                if (front->fought != NULL) {
+                    front->fought(f, &now);
+                }
             }
             if (lockstep && role != STRESS) {
                 double t1 = now_ms();
                 rolling_sum = state_sum_rolling(f, (unsigned)sum_parts);
+                if (f % REPLAY_EACH == 0) {
+                    replay_save_state(f, rolling_sum);
+                }
                 timed(&st.sum_ms, &st.sum_most, t1);
                 st.sums++;
             }
@@ -1991,6 +2620,9 @@ int net_frame(HOST_INPUT* in, int test_run) {
             if (role == STRESS ? f % stress_sums == 0 : f % 16 == 0) {
                 double t1 = now_ms();
                 *e->data.save.checksum = state_checksum(s);
+                if (role != STRESS && f >= 0) {
+                    replay_save_state((unsigned)f, *e->data.save.checksum);
+                }
                 if (st.sums == 0) {
                     st.sum_first = now_ms() - t1;                     /* every piece hashed */
                 } else if (f > st.saved_top) {
@@ -2154,12 +2786,15 @@ void net_keep_presses(const HOST_INPUT* in) {
 }
 
 int net_wait_holds(void) {
-    return !peer_catches_up && net_step() > 0;
+    return role == WATCH ? watch_dry && !over && !watch_paused : !peer_catches_up && net_step() > 0;
 }
 
 /* a wait isn't owed: this side is three quarters of a frame or more ahead of the other, so it can't make the wait up.
    A side nearer even still catches up after a wait, which both sides may have shared (a late packet) */
 int net_wait_free(void) {
+    if (role == WATCH) {
+        return 1;       /* frames skipped are never made up */
+    }
     if (gs == NULL || role == STRESS || !started) {
         return 0;
     }
@@ -2197,6 +2832,8 @@ const char* net_doing(void) {
     static char text[160];
     if (role == HOST) {
         snprintf(text, sizeof text, "Waiting for the other player");
+    } else if (role == WATCH) {
+        snprintf(text, sizeof text, "GETTING THE MATCH");
     } else if (finding) {
         snprintf(text, sizeof text, "Looking for a game on this network");
     } else {
@@ -2263,6 +2900,10 @@ int net_lockstep(void) {
 
 int net_delay(void) {
     return delay;
+}
+
+void net_share_kept(int pl, int slot, const void* piece, int size) {
+    replay_save_color(pl, slot, piece, size);
 }
 
 int net_share_first(void) {
@@ -2348,6 +2989,8 @@ static void poll_for(double ms, int data) {
 void net_report(void) {
     GekkoRollbackStats r;
     char more[48] = "";
+    replay_save_close();
+    watch_close();
     if (gs == NULL) {
         return;
     }
@@ -2447,7 +3090,7 @@ void net_report(void) {
 
 /* how the session ends, noted while it's still there */
 static void end_note(void) {
-    if (role != OFF && role != STRESS) {
+    if (role != OFF && role != STRESS && role != WATCH) {
         ended_why = over_why != NULL ? over_why : !started ? "never" : over ? "left" : "quit";
         ended_s = (int)((st.last_ms - st.first_ms) / 1000);
         ended_s = ended_s > ENDED_MOST ? ENDED_MOST : ended_s;
@@ -2495,6 +3138,8 @@ void net_close(void) {
     }
     net_udp_close();
     sock = NULL;
+    replay_save_close();
+    watch_close();
     state_close();
     crypto_wipe(&keys, sizeof keys);
     crypto_wipe(own_secret, sizeof own_secret);

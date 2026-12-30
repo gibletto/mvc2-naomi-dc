@@ -29,7 +29,7 @@ static uint32_t mix(uint32_t under, uint32_t rgb, int alpha) {
 void look_back(uint32_t* f, int w, int h) {
     int i;
     for (i = 0; i < w * h; i++) {
-        f[i] = f[i] == 0 ? 0xFF000000u : 0xFF000000u | (((f[i] >> 4) & 0x0F0F0Fu) + (LOOK_CLEAR & 0xFFFFFFu));
+        f[i] = f[i] == 0 ? 0xFF000000u : LOOK_CLEAR;
     }
 }
 

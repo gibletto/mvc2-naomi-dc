@@ -611,7 +611,7 @@ int start_game(void) {
 #endif
     const char* unlock = getenv("MVC2_UNLOCK");
 #ifdef MVC2_NETPLAY
-    if (own_mode >= 0 && !net_play()) {
+    if (own_mode >= 0 && !net_on()) {
         mode = own_mode;    /* alone again after a session */
         own_mode = -1;
     }

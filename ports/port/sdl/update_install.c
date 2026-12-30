@@ -551,6 +551,10 @@ static int find_folder(void) {
     return 1;
 }
 
+const char* update_image(void) {
+    return find_folder() ? image : NULL;
+}
+
 static int writable(void) {
     return find_folder() && access(folder, W_OK) == 0 && access(image, W_OK) == 0;
 }

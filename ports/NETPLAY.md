@@ -33,7 +33,7 @@ Your sign-in is kept in `lobby.key` next to the game. Don't share that file.
 
 This is where you meet other players.
 
-<img src="docs/netplay/lobby.png" width="560" alt="The lobby, with players hosting, idle, busy and playing, and two pings beside each: by relay, then direct">
+<img src="docs/netplay/lobby.png" width="560" alt="The lobby, with players hosting, idle and playing, a live match, and two pings beside each: by relay, then direct">
 
 - **Hosting:** they're waiting for someone. Pick them and choose **Join**.
 - **Idle:** they're here but not hosting. You can still **challenge** them.
@@ -70,6 +70,11 @@ A private lobby is just for you and your friends. Nobody else can see it.
 3. They pick **Private lobby** too, then **Enter a code**.
 4. One of you picks **Host a game** and the other joins, as in the public lobby. The code stays on the line above the
    players, for anyone still to come.
+
+If you made the lobby, you can also kick someone. Pick them in the list, then **Kick from lobby**. They can't come
+back to that lobby, watch its matches or see its replays, except the ones they played in.
+
+<img src="docs/netplay/kick.png" width="560" alt="A player's box in a private lobby you made, with Kick from lobby picked">
 
 **No keyboard? Every code is also a combo.** Pick **Enter a combo** and do the eight moves with your stick and buttons.
 
@@ -114,6 +119,35 @@ challenger.
 If the other player seems to teleport, raise your own **Input delay** to Auto (prefer delay). It only changes your side.
 
 To leave a match, press Escape. On the MiSTer, hold Start and Coin.
+
+## Watching matches and replays
+
+Matches being played show up in the lobby with a small TV beside them. Pick one and choose **Watch**. You
+join at what's happening now, a few seconds behind the players, even if the match started a while ago. Up to 100 people
+can watch the same match.
+
+<img src="docs/netplay/lobby-live.png" width="560" alt="The lobby, with a match being played in the list beside a small TV">
+
+<img src="docs/netplay/watching.png" width="560" alt="Watching a match, with both players' names at the top">
+
+**Replays** in the lobby lists the latest finished matches. Pick one to watch it from the start, or press left and right
+to start from a later game. The website has a watch link beside matches too.
+
+<img src="docs/netplay/replays.png" width="560" alt="The replays page, with the latest finished matches and how long ago they were played">
+
+- **Start** to pause, and again to carry on. A live match then jumps to what's happening now.
+- **Left** to rewind 10 seconds, **Right** to skip 10 seconds. Hold either to keep going.
+- **Hold Start** to restart from the beginning.
+- **Hold Down** to leave. You go back to the lobby you came from.
+
+<img src="docs/netplay/paused.png" width="560" alt="A replay paused, with a bar showing 1:13 of 2:22">
+
+**Don't want to be watched?** Turn **Spectators** off in the lobby. A match can only be watched if both of you have it
+on, and nobody who watches connects to you. If you're "Anonymous" on the website, you're anonymous to anyone watching.
+In a private lobby, only the people in it can watch live, and only those who were there can watch the replay.
+
+Replays aren't deleted after a while. New versions of the game play the old ones. A replay from a newer version than
+yours needs you to update first.
 
 ## Match results and your privacy
 
