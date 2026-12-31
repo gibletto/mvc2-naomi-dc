@@ -1,6 +1,6 @@
 /*
- * net_opts.c  Netplay's settings as the players' screens show and change them (net_opts.h): mvc2.cfg's net_mode,
- * net_delay and net_stats
+ * net_opts.c  Netplay's settings as the players' screens show and change them (net_opts.h): mvc2.cfg's net_mode and the
+ * rest
  */
 
 #include <stdio.h>
@@ -92,6 +92,18 @@ int net_opt_challenges(void) {
 
 void net_opt_challenges_turn(void) {
     config_set("net_challenges", net_opt_challenges() ? "off" : "on");
+}
+
+const char* net_opt_speed(void) {
+    return config_turbo() ? "TURBO 1" : "FREE";
+}
+
+void net_opt_speed_turn(void) {
+    config_set("net_speed", config_turbo() ? "free" : "turbo");
+}
+
+const char* net_opt_speed_help(void) {
+    return config_turbo() ? "WHEN YOU HOST, THE SPEED IS TURBO 1" : "WHEN YOU HOST, THE SPEED IS PICKED IN THE GAME";
 }
 
 int net_opt_direct(void) {

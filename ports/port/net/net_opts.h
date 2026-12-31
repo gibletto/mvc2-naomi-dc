@@ -21,6 +21,9 @@ const char* net_opt_stats_name(void);
 void net_opt_stats_turn(int way);
 int net_opt_challenges(void);           /* net_challenges: idle players in the lobby may ask for a match */
 void net_opt_challenges_turn(void);
+const char* net_opt_speed(void);        /* net_speed (config_turbo) */
+void net_opt_speed_turn(void);
+const char* net_opt_speed_help(void);
 int net_opt_direct(void);               /* net_direct: the lobby's matches without its relay, when the other player
                                            chose that too */
 void net_opt_direct_turn(void);

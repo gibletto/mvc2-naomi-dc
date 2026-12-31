@@ -55,6 +55,9 @@ void system_exit( void ) ;
 static void gd_err_func( void *obj, Sint32 err ) ;
 Sint32 VBlankInIrq( void ) ;
 void sys_set_init( int kind ) ;
+#ifdef HOST_PORT
+extern int host_speed ;	/* netplay: the speed the host set, or 0 for the players to pick */
+#endif
 void soft_reset( int trans ) ;
 void soft_reset_point( int trans ) ;
 void disp_adjust_set( void ) ;
@@ -456,6 +459,9 @@ void sys_set_init( int kind )
 		ow->round_time = 2 ;
 		ow->damage_level = 1 ;
 		ow->speed_fix = 0 ;
+#ifdef HOST_PORT
+		ow->speed_fix = host_speed ;
+#endif
 		conf_difficulty = ow->difficulty ;
 		conf_round_time = ow->round_time ;
 		conf_damage_level = ow->damage_level ;

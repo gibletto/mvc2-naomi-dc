@@ -190,6 +190,11 @@ const char* region_name(int country) {
     return regions[country >= 0 && country < REGIONS ? country : 1];
 }
 
+int config_turbo(void) {
+    const char* v = config_get("net_speed");
+    return v == NULL || strcmp(v, "free") != 0;
+}
+
 /* region= as mvc2.cfg has it now (usa when unset or unknown); the game takes it at its start */
 int config_region(void) {
     const char* v = config_get("region");
@@ -641,7 +646,8 @@ int start_game(void) {
                         strcmp(config_get("freeplay"), "on") == 0;
     }
 #ifdef MVC2_NETPLAY
-    net_settings(&host_unlock, &host_freeplay, &host_country);
+    host_speed = 0;     /* the game's own setting, but in netplay */
+    net_settings(&host_unlock, &host_freeplay, &host_country, &host_speed);
 #endif
 #ifdef MVC2_ARCADE
     if (mode == ARCADE) {

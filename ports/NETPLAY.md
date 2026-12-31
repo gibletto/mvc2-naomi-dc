@@ -55,7 +55,8 @@ When someone wants to play, you decide:
 If you pick **Not now**, they have to wait a bit before asking again. You can also ignore someone for this session or
 forever, and undo it later from the list. Don't want challenges at all? Turn **Challenges** off.
 
-The host's **Mode** is the one you both play: rollback or delay.
+The host's **Speed** and **Mode** are the ones you both play. Speed is **Turbo 1** unless the host picks **Free**, which
+lets you pick the speed after your team, as usual. Mode is rollback or delay.
 
 After a match, you're both back in the lobby.
 
@@ -307,6 +308,7 @@ mvc2 --join 127.0.0.1:7124
 - `MVC2_NET_LAG=ms,jitter,loss`: a bad connection.
 - `MVC2_NET_CUT=every,for`: a lag switch, sending nothing for `for` ms every `every` ms.
 - `MVC2_NET_MODE=delay`: delay-based play.
+- `MVC2_SPEED=1`: the host's `net_speed = turbo`, which a test run (`MVC2_FRAMES`) leaves out.
 - `MVC2_NET_DELAY_FIXED=1`: delay-based play uses the delay as set, not raised for the ping or a faster display.
 - `MVC2_NET_DELAY_MOST=N`: like `net_delay_most`.
 - `MVC2_NET_TEST_DELAYS=d,d,...`: rollback takes these delays as the matches start, one each, instead of auto's.

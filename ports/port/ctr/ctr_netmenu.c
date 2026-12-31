@@ -210,14 +210,19 @@ static void said_screen(const char* text) {
 
 /* ---- the page ---- */
 
-enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_DELAY, ROW_BACK, ROWS };
+enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_DELAY, ROW_SPEED, ROW_BACK, ROWS };
 static const BOX row_box[ROWS] = { { 24, 70, 272, 22 }, { 24, 96, 272, 22 }, { 24, 122, 272, 22 },
-                                   { 24, 164, 132, 22 }, { 164, 164, 132, 22 } };
+                                   { 24, 164, 92, 22 }, { 122, 164, 110, 22 }, { 238, 164, 58, 22 } };
 
 static int host_port(void) {
     const char* p = config_get("net_port");
     int n = p != NULL ? atoi(p) : 0;
     return n > 0 && n < 65536 ? n : 7000;
+}
+
+/* net_speed: of the matches this side hosts */
+static void speed_turn(void) {
+    config_set("net_speed", config_turbo() ? "free" : "turbo");
 }
 
 /* net_delay: auto (-1) or 0 to 10 */
@@ -247,6 +252,7 @@ static void draw_page(int row, int down, const char* note) {
     } else {
         snprintf(label[ROW_DELAY], sizeof label[0], "Delay %d", delay_now());
     }
+    snprintf(label[ROW_SPEED], sizeof label[0], config_turbo() ? "Turbo 1" : "Free speed");
     snprintf(label[ROW_BACK], sizeof label[0], "Back");
     for (i = 0; i < ROWS; i++) {
         button(fb, &row_box[i], label[i], i == row || i == down);
@@ -260,7 +266,8 @@ static void draw_page(int row, int down, const char* note) {
     if (note != NULL && note[0] != 0) {
         centred(fb, 196, note, PINK);
     }
-    centred(fb, 216, row == ROW_DELAY ? "LEFT/RIGHT delay  A next  B back" : "A choose   B back", GREY);
+    centred(fb, 216, row == ROW_DELAY ? "LEFT/RIGHT delay  A next  B back"
+                      : row == ROW_SPEED ? "A change, when you host  B back" : "A choose   B back", GREY);
     flush();
 }
 
@@ -332,6 +339,9 @@ int ctr_netmenu(const char* said) {
         if (row == ROW_DELAY && (keys & (KEY_LEFT | KEY_RIGHT))) {
             delay_turn(keys & KEY_LEFT ? -1 : 1);
             drawn_row = -1;
+        } else if (row == ROW_SPEED && (keys & (KEY_LEFT | KEY_RIGHT))) {
+            speed_turn();
+            drawn_row = -1;
         }
         if (keys & KEY_B) {
             chose = 0;
@@ -366,6 +376,10 @@ int ctr_netmenu(const char* said) {
             delay_turn(1);
             drawn_row = -1;
             break;
+        case ROW_SPEED:
+            speed_turn();
+            drawn_row = -1;
+            break;
         case ROW_BACK:
             chose = 0;
             break;
@@ -375,7 +389,7 @@ int ctr_netmenu(const char* said) {
             draw_page(row, now, note);
             drawn_row = row, drawn_down = now;
             if (at >= 0 || (keys & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))) {
-                host_log("netmenu: row %d, delay %d%s%s", row, delay_now(), note[0] ? ", " : "", note);
+                host_log("netmenu: row %d, delay %d, speed %s%s%s", row, delay_now(), config_turbo() ? "turbo" : "free", note[0] ? ", " : "", note);
             }
         }
         gspWaitForVBlank();

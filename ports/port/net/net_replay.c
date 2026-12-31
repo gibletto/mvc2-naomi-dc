@@ -133,9 +133,9 @@ int replay_save_open(const char* path, const REPLAY_HEAD* h) {
     }
     memcpy(p, magic, 4);
     p[4] = FORMAT;
-    p[5] = h->dc, p[6] = h->unlock, p[7] = h->freeplay, p[8] = h->country;
-    p[12] = h->lockstep;      /* 9 to 11: zero, for a setting to come */
-    p[13] = REPLAY_RULES;
+    p[5] = h->dc, p[6] = h->unlock, p[7] = h->freeplay, p[8] = h->country, p[9] = h->speed;
+    p[12] = h->lockstep;      /* 10 and 11: zero, for a setting to come */
+    p[13] = h->speed != 0 ? REPLAY_RULES : 1;     /* older builds can play the rest */
     put(p + 14, h->sum_parts, 2);
     put(p + 16, h->build, 8);
     put(p + 24, h->data, 8);
@@ -360,7 +360,7 @@ static int head(const unsigned char* p, REPLAY_HEAD* h) {
         h->newer = 1;
         return 0;
     }
-    h->dc = p[5], h->unlock = p[6], h->freeplay = p[7], h->country = p[8], h->lockstep = p[12];
+    h->dc = p[5], h->unlock = p[6], h->freeplay = p[7], h->country = p[8], h->speed = p[9], h->lockstep = p[12];
     h->sum_parts = (uint16_t)get(p + 14, 2);
     h->build = get(p + 16, 8);
     h->data = get(p + 24, 8);
@@ -368,7 +368,7 @@ static int head(const unsigned char* p, REPLAY_HEAD* h) {
     h->rate = (uint32_t)get(p + 40, 4);
     h->image[0][0] = (uint32_t)get(p + 44, 4), h->image[0][1] = (uint32_t)get(p + 48, 4);
     h->image[1][0] = (uint32_t)get(p + 52, 4), h->image[1][1] = (uint32_t)get(p + 56, 4);
-    return memcmp(p, magic, 4) == 0 && p[4] == FORMAT && p[13] >= 1 && h->unlock <= 1 && h->freeplay <= 1 && h->lockstep <= 1 && h->sum_parts >= 1 && h->sum_parts <= 4096;
+    return memcmp(p, magic, 4) == 0 && p[4] == FORMAT && p[13] >= 1 && h->unlock <= 1 && h->freeplay <= 1 && h->speed <= 1 && h->lockstep <= 1 && h->sum_parts >= 1 && h->sum_parts <= 4096;
 }
 
 int replay_open(const char* path, REPLAY_HEAD* h) {

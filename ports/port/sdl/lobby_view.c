@@ -16,7 +16,7 @@
 #include "qr.h"
 
 enum { SCALE = 2, CW = 6 * SCALE, LEFT = 32, TOP = 16, HOST_Y = 53, ROOM_Y = 75, KEPT_Y = 97, LIST_Y = 151, ROW_H = 22,
-       SHOWN = 6, GROWN = 12, OPT_Y = 312, GUARD_MS = 800 };
+       SHOWN = 5, GROWN = 12, OPT_Y = 290, GUARD_MS = 800 };
 
 #ifdef MVC2_MISTER
 #define OK "BUTTON-1"
@@ -138,7 +138,7 @@ void lobby_view_open(void) {
     lobby_open();
 }
 
-enum { OPT_MODE = 1, OPT_DELAY, OPT_CHALLENGES, OPT_DIRECT, OPT_WATCH, OPTS = OPT_WATCH };
+enum { OPT_SPEED = 1, OPT_MODE, OPT_DELAY, OPT_CHALLENGES, OPT_DIRECT, OPT_WATCH, OPTS = OPT_WATCH };
 
 static int option(void) {
     return row >= FIRST + lobby_games() ? row - FIRST - lobby_games() + 1 : 0;
@@ -472,6 +472,7 @@ static void draw_list(void) {
     }
     if (rows == SHOWN) {
         look_box(dst, dst_w, dst_h, LEFT - 10, OPT_Y - 19, dst_w - 10, OPT_Y + OPTS * ROW_H, LOOK_NETPLAY, "YOUR SETTINGS");
+        draw_option(OPT_SPEED, "SPEED", net_opt_speed());
         draw_option(OPT_MODE, "MODE", net_opt_mode());
         draw_option(OPT_DELAY, "INPUT DELAY", net_opt_delay());
         draw_option(OPT_CHALLENGES, "CHALLENGES", net_opt_challenges() ? "ON" : "OFF");
@@ -482,7 +483,8 @@ static void draw_list(void) {
         say_note(dst_h - 51);
     } else if (rows == SHOWN || (on != NULL && lobby_direct_better(on))) {
         say(LEFT, dst_h - 51, on != NULL && lobby_direct_better(on) ? direct_help()
-                              : option() == OPT_MODE    ? net_opt_mode_help()
+                              : option() == OPT_SPEED ? net_opt_speed_help()
+                              : option() == OPT_MODE  ? net_opt_mode_help()
                               : option() == OPT_DELAY ? net_opt_delay_help()
                               : option() == OPT_CHALLENGES ? (net_opt_challenges() ? "OTHERS CAN ASK YOU TO PLAY WHEN YOU'RE NOT HOSTING"
                                                                                    : "YOU SHOW AS BUSY UNLESS YOU HOST")
@@ -1106,6 +1108,8 @@ int lobby_view_act(int up, int down, int left, int right, int ok, int back) {
             row_set(to < FIRST ? FIRST : to > last ? last : to);
             top = left ? (top > GROWN ? top - GROWN : 0) : top + GROWN;
             grown = 1;
+        } else if ((left || right || ok) && option() == OPT_SPEED) {
+            net_opt_speed_turn();
         } else if ((left || right || ok) && option() == OPT_MODE) {
             net_opt_mode_turn();
             lobby_relist();

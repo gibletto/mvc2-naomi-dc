@@ -243,7 +243,7 @@ play online, with pictures. The details are below.
 
 Two players over a LAN or the internet ([GekkoNet](https://github.com/HeatXD/GekkoNet)), each using their own
 player 1 controls. Both need the same release and the data for the version the host plays. Both start from the
-game's defaults, with no saves read or written, and use the host's unlock and free play settings. F1, F2, F9 and
+game's defaults, with no saves read or written, and use the host's unlock, speed and free play settings. F1, F2, F9 and
 pause are off while playing. Escape leaves.
 
 A New 3DS or New 2DS XL can play too, from its bottom screen's NETPLAY button (see its `3DS.md`).
@@ -288,6 +288,8 @@ match they can, so only play those with people you trust, or use a relay of your
 - **Join with code or IP:** type or paste (Ctrl+V) the host's code, or an `IP:PORT`, then press Enter. On a pad,
   press A and build the code one character at a time with up and down. If you copied a code before opening the
   page, it's filled in for you.
+- **Speed:** a match you host is set to **Turbo 1**, with no speed screen. **Free** brings the speed screen back. It's
+  `net_speed` in `mvc2.cfg`, `turbo` or `free`.
 - **Mode** and **Delay:** leave them on Rollback and Auto, which suit a LAN, a good connection and a far one. See
   "The feel" below. They're kept in `mvc2.cfg` as `net_mode` and `net_delay`.
 - **Show stats:** each player's name and connection, at the top of the screen: none, names, names and ping, or all. F3

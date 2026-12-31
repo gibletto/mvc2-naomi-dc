@@ -164,6 +164,7 @@ extern long long host_shared_clock;
 extern int host_saves_off;     /* netplay: no save read or written; both sides start from the game's defaults */
 extern int host_unlock;             /* unlock = all */
 extern int host_freeplay;           /* freeplay = on */
+extern int host_speed;              /* netplay: the speed the game is set to (1: Turbo 1), or 0 for its speed screen */
 extern int host_country;            /* region: the arcade board's NLA_COUNTRY */
 void* host_user_eeprom(void);       /* the game's settings, as the EEPROM keeps them (nl_am.c), or NULL */
 void* host_user_backup(void);       /* and its book-keeping, as the backup memory does */
@@ -273,6 +274,7 @@ int config_on(const char* key);                      /* mvc2.cfg's key: 1 on, 0 
 void config_read(void);                              /* mvc2.cfg read now, before pick_game reads it */
 int config_log_off(void);                            /* log = off (or MVC2_LOG=off): no log file */
 enum { REGIONS = 5 };
+int config_turbo(void);                              /* net_speed: the matches this side hosts are set to Turbo 1, unless free */
 int config_region(void);                             /* region= now: a host_country, usa unless set */
 const char* region_name(int country);                /* a host_country's name in mvc2.cfg (usa for one unknown) */
 const char* host_save_path(const char* name);

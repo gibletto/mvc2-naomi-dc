@@ -28,7 +28,7 @@
  *                                        (on some hosts a save costs more than replaying a frame). If either side
  *                                        wants limited saving, both use it
  *
- * Both sides start from the game's defaults, with no saves read or written, and the host's unlock, free play and clock.
+ * Both sides start from the game's defaults, with no saves read or written, and the host's unlock, speed, free play and clock.
  * Each side plays with its own player 1 controls, the host as player 1; in a test run, with its player's half of the
  * press list.
  *
@@ -182,7 +182,7 @@ static FILE* frames_file;  /* MVC2_NET_FRAMES */
 
 /* what the host sends: its settings */
 static struct {
-    uint8_t dc, unlock, freeplay, limited, country;
+    uint8_t dc, unlock, freeplay, limited, country, speed;
     int64_t clock;
     uint8_t window, delay;  /* the lower prediction window and the longer delay of the two sides' */
     uint8_t auto_delay;     /* either side's net_delay = auto */
@@ -747,7 +747,7 @@ static void welcome(const char* to, const unsigned char* h, const TERMS* t, uint
     }
     p[n++] = PROTO;
     put64(p + n, build), n += 8;
-    p[n++] = shared.dc, p[n++] = shared.unlock, p[n++] = shared.freeplay;
+    p[n++] = shared.dc, p[n++] = (uint8_t)(shared.unlock | shared.speed << 1), p[n++] = shared.freeplay;
     put64(p + n, (uint64_t)shared.clock), n += 8;
     p[n++] = t->limited;
     p[n++] = front->catches_up != 0;
@@ -816,7 +816,7 @@ static void got_welcome(const unsigned char* p, int n) {
     }
     clock = (int64_t)get64(p + 17);
     rate = get32(p + 29);
-    if (p[14] > 1 || p[15] > 1 || p[16] > 1 || p[25] > 1 || p[26] > 1 || clock < CLOCK_LO || clock > CLOCK_HI ||
+    if (p[14] > 1 || p[15] > 3 || p[16] > 1 || p[25] > 1 || p[26] > 1 || clock < CLOCK_LO || clock > CLOCK_HI ||
         p[27] > 16 || p[28] > 10 || p[37] > 4 || p[54] > 1 || rate < RATE_LO || rate > RATE_HI) {
         snprintf(refused, sizeof refused, "The host's settings could not be read.");
         return;
@@ -826,7 +826,8 @@ static void got_welcome(const unsigned char* p, int n) {
         refuse(peer, R_TERMS, NULL, REFUSE_SIZE);
         return;
     }
-    shared.dc = p[14], shared.unlock = p[15], shared.freeplay = p[16], shared.limited = p[25];
+    shared.dc = p[14], shared.unlock = p[15] & 1, shared.speed = p[15] >> 1, shared.freeplay = p[16];
+    shared.limited = p[25];
     shared.clock = clock;
     peer_catches_up = p[26];
     shared.window = p[27], shared.delay = p[28], shared.rate = rate;
@@ -1375,7 +1376,7 @@ static void keep_begin(void) {
     state_image(&h.image[0][0], &h.image[0][1]);
     h.image[1][0] = peer_image[0], h.image[1][1] = peer_image[1];
     h.dc = shared.dc, h.unlock = shared.unlock, h.freeplay = shared.freeplay;
-    h.country = shared.country;
+    h.country = shared.country, h.speed = shared.speed;
     h.lockstep = lockstep != 0;
     h.sum_parts = (uint16_t)sum_parts;
     replay_save_open(e, &h);
@@ -1745,7 +1746,7 @@ static int watch_start(void) {
         return 0;
     }
     shared.dc = watched.dc, shared.unlock = watched.unlock, shared.freeplay = watched.freeplay;
-    shared.country = watched.country;
+    shared.country = watched.country, shared.speed = watched.speed;
     shared.clock = watched.clock, shared.rate = watched.rate;
     lockstep = watched.lockstep;
     sum_parts = watched.sum_parts;
@@ -2116,6 +2117,7 @@ int net_start(const NET_FRONT* f) {
         shared.unlock = (uint8_t)setting_on("MVC2_UNLOCK", "unlock", "all");
         shared.freeplay = (uint8_t)setting_on("MVC2_FREEPLAY", "freeplay", "on");
         shared.country = (uint8_t)own_country();
+        shared.speed = getenv("MVC2_SPEED") != NULL ? atoi(getenv("MVC2_SPEED")) != 0 : !test && config_turbo();
         shared.clock = e != NULL ? (int64_t)strtoll(e, NULL, 10) : (int64_t)time(NULL);
         shared.clock = shared.clock < CLOCK_LO ? CLOCK_LO : shared.clock > CLOCK_HI ? CLOCK_HI : shared.clock;
         snprintf(title, sizeof title, "Marvel vs. Capcom 2: waiting for the other player on port %u", port);
@@ -2263,9 +2265,9 @@ int net_start(const NET_FRONT* f) {
     if (front->set_rate != NULL) {
         front->set_rate(shared.rate / 1000.0);
     }
-    host_log("netplay: %s, the %s version, region %d, unlock %s, free play %s, %s saving, the other side %s, in %.0f ms",
+    host_log("netplay: %s, the %s version, region %d, unlock %s, speed %s, free play %s, %s saving, the other side %s, in %.0f ms",
              role == HOST ? "the other player joined" : "joined", shared.dc ? "Dreamcast" : "arcade", shared.country,
-             shared.unlock ? "all" : "off", shared.freeplay ? "on" : "off", shared.limited ? "limited" : "full",
+             shared.unlock ? "all" : "off", shared.speed ? "turbo" : "free", shared.freeplay ? "on" : "off", shared.limited ? "limited" : "full",
              peer_catches_up ? "catching up" : "holding only", now_ms() - start);
     host_log("netplay: %s, delay %d, prediction %d, %.3f frames a second", lockstep ? "delay-based" : "rollback",
              delay, window, shared.rate / 1000.0);
@@ -2287,11 +2289,12 @@ int net_start(const NET_FRONT* f) {
     return 1;
 }
 
-void net_settings(int* unlock, int* freeplay, int* country) {
+void net_settings(int* unlock, int* freeplay, int* country, int* speed) {
     if (net_play() || role == WATCH) {
         *unlock = shared.unlock;
         *freeplay = shared.freeplay;
         *country = shared.country;
+        *speed = shared.speed;
     }
 }
 

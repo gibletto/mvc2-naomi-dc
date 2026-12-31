@@ -204,9 +204,9 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
 
 /* ---- the F1 menu's NETPLAY tab ---- */
 
-enum { ROW_LOBBY, ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROW_STATS, ROW_LINKS, ROWS };
+enum { ROW_LOBBY, ROW_HOST, ROW_LAN, ROW_JOIN, ROW_SPEED, ROW_MODE, ROW_DELAY, ROW_STATS, ROW_LINKS, ROWS };
 
-static const int lines[ROWS] = { 3, 4, 5, 6, 10, 11, 12, 13 };     /* each row's line; the code's field on the line after JOIN's */
+static const int lines[ROWS] = { 3, 4, 5, 6, 10, 11, 12, 13, 14 };     /* each row's line; the code's field on the line after JOIN's */
 static int row;
 static int links_on;       /* WEB LINKS, asked of the system when the tab opens */
 static FIELD_TEXT join;
@@ -309,6 +309,8 @@ static void act(int up, int down, int left, int right, int enter, int back) {
         net_ask("--join", "lan");
     } else if (enter && row == ROW_JOIN) {
         start_join();
+    } else if ((left || right || enter) && row == ROW_SPEED) {
+        net_opt_speed_turn();
     } else if ((left || right || enter) && row == ROW_MODE) {
         net_opt_mode_turn();
     } else if ((left || right || enter) && row == ROW_DELAY) {
@@ -337,8 +339,8 @@ static void value_at(int line, const char* v, int chosen) {
 
 /* under the F1 menu's tab bar, on its backing, with lh its line height; foot: the help's last line */
 void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
-    static const char* const names[ROWS] = { "PLAY ONLINE", "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE",
-                                             "INPUT DELAY", "SHOW STATS", "WEB LINKS" };
+    static const char* const names[ROWS] = { "PLAY ONLINE", "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "SPEED",
+                                             "MODE", "INPUT DELAY", "SHOW STATS", "WEB LINKS" };
     int i, n = rows();
     dst = frame, dst_w = w, dst_h = h, line_h = lh;
     look_box(dst, w, h, LEFT - 10, line_mid(2), w - 10, line_mid(lines[ROW_JOIN] + 2), LOOK_NETPLAY, "PLAY");
@@ -353,6 +355,7 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
         text_at(1, lines[i], names[i], i == row && !menu_news_chosen() ? LOOK_VALUE : LOOK_LABEL);
     }
     field_draw(&join, lines[ROW_JOIN] + 1, row == ROW_JOIN ? LOOK_PICK : LOOK_WORD, row == ROW_JOIN);
+    value_at(lines[ROW_SPEED], net_opt_speed(), row == ROW_SPEED);
     value_at(lines[ROW_MODE], net_opt_mode(), row == ROW_MODE);
     value_at(lines[ROW_DELAY], net_opt_delay(), row == ROW_DELAY);
     value_at(lines[ROW_STATS], net_opt_stats_name(), row == ROW_STATS);
@@ -371,6 +374,8 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
         text_at(0, foot - 4, "FIND SOMEONE TO PLAY", LOOK_WORD);
     } else if (row == ROW_JOIN) {
         text_at(0, foot - 4, "TYPE OR CTRL+V   A ON A PAD EDITS", LOOK_WORD);
+    } else if (row == ROW_SPEED) {
+        text_at(0, foot - 4, net_opt_speed_help(), LOOK_WORD);
     } else if (row == ROW_MODE) {
         text_at(0, foot - 4, net_opt_mode_help(), LOOK_WORD);
     } else if (row == ROW_DELAY) {
@@ -407,11 +412,11 @@ void netmenu_mouse(int click, int line, int col) {
         note[0] = 0;
     }
     row = i;
-    if (click == SDL_BUTTON_LEFT && i >= ROW_MODE) {
+    if (click == SDL_BUTTON_LEFT && i > ROW_JOIN) {
         act(0, 0, back, !back, 0, 0);
     } else if (click == SDL_BUTTON_LEFT) {
         act(0, 0, 0, 0, 1, 0);
-    } else if (click == SDL_BUTTON_RIGHT && i >= ROW_MODE) {
+    } else if (click == SDL_BUTTON_RIGHT && i > ROW_JOIN) {
         act(0, 0, 1, 0, 0, 0);
     }
 }

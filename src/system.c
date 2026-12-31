@@ -44,6 +44,9 @@ static void jamma_read( void ) ;
 static void backup_init( void ) ;
 static void sys_set_init( void ) ;
 void sys_set_load( void ) ;
+#ifdef HOST_PORT
+extern int host_speed ;	/* netplay: the speed the host set, or 0 for the players to pick */
+#endif
 
 static Uint16 lever_tbl[8] = {
 	KEY_DOWN, KEY_DOWN | KEY_RIGHT, KEY_RIGHT, KEY_UP | KEY_RIGHT, KEY_UP, KEY_UP | KEY_LEFT, KEY_LEFT, KEY_DOWN | KEY_LEFT
@@ -555,6 +558,9 @@ static void sys_set_init( void )
 	const SYS_SET *tbl = &sys_set_tbl[sys_flag->Country] ;
 
 	SYS_SET_COPY( &sys_set, tbl )
+#ifdef HOST_PORT
+	if( host_speed ) sys_set.speed_fix = host_speed + 1 ;	/* 1 is normal here */
+#endif
 	conf_country = sys_set.country ;
 	conf_stereo = sys_set.stereo ;
 	conf_demo_sound_half = sys_set.demo_sound_half ;

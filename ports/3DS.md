@@ -119,6 +119,8 @@ The bottom screen's NETPLAY button opens the Netplay page and pauses the game:
   last one you joined is saved in `mvc2.cfg` as `net_last =` and offered again.
 - **Delay** sets the frames of input delay (left and right). auto (the default) sets it from the ping; 0 to 10 sets it
   yourself. The longer of the two sides' delays is used. It's saved as `net_delay =`.
+- **Turbo 1** or **Free speed** is the speed of the matches you host: always Turbo 1, or picked in the game as usual. It's
+  saved as `net_speed =`.
 - **Back** (or B) goes back to the game.
 
 Touch a row, or pick it with up, down and A. A session restarts the game for the match.
