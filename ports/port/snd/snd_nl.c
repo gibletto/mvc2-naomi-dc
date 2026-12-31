@@ -44,6 +44,7 @@
 #define SND_REQ_VALID 0x80
 #define SND_REQ_STATUS 0x2000a0
 #define SND_REQ_PACK 0x18a0
+#define SND_REQ_SE_OFF 0x0300a0 /* every effect and voice stopped; the songs play on */
 #define SND_ERR_TIMEOUT -256
 #define SND_DRIVER_MIN 0x6e0
 
@@ -248,6 +249,64 @@ static int heard_new(uint32_t request) {
     return 1;
 }
 
+/* a jump through a match watched: the sounds of the frames gone past are never made, or the driver's ring would fill
+   with them (64) and lose the next song's start. What stays set after a request is kept in the rollback state, so that
+   snd_settle can put the driver right wherever the jump lands */
+int snd_skipping, snd_jumped;
+
+enum { SET_TOTAL, SET_SONG, SET_SE, SET_CH, SET_PAN, SETS };
+static const uint32_t set_request[SETS] = { 0x01a0, 0x04a0, 0x10a0, 0x27bf, 0x2abf };    /* the last two on channel 16 */
+#define SET 0x80                    /* with it, so that 0, as the state is before the sound starts, is none asked for */
+#define FADE_FRAMES 120             /* a song asked to fade out has ended by then */
+
+typedef struct {
+    uint32_t song;                  /* the last one asked for, 0 when stopped */
+    uint32_t song_at;               /* and its frame: the same song asked for again is another */
+    uint32_t fade;                  /* its fade out, 0 with none */
+    uint32_t fade_at;
+    uint32_t mono;                  /* the stereo or mono request, 0 with none */
+    uint8_t set[SETS][SND_PORTS];   /* each volume and pan | SET */
+} ASKED;
+static ASKED asked;
+static ASKED asked_heard;           /* as the driver has it */
+
+static void asked_init(void) {
+    memset(&asked, 0, sizeof asked);
+    asked_heard = asked;
+}
+
+/* the sequence the game starts with its common pack, once: not music */
+#define SEQ_FIRST (10u << 16 | 0xA8)
+
+/* a pack loaded or freed: the driver stops every song */
+static void ask_packs(void) {
+    asked.song = asked.fade = 0;
+    asked.song_at = host_frame();
+}
+
+static void ask(uint32_t request) {
+    uint32_t port = request >> 24, command = request & 0xFFFF, v = request >> 16 & 0x7F;
+    int i;
+    if (request == SEQ_FIRST) {
+        return;
+    }
+    if ((request & 0xFF) == 0xA8 || request == 0x0100A0) {      /* a song or its stop, or everything's */
+        asked.song = (request & 0xFF) == 0xA8 && (request & 0xFF0000) != 0 ? request : 0;
+        asked.song_at = host_frame();
+        asked.fade = 0;
+    } else if (command == 0x0AA0) {
+        asked.fade = request;
+        asked.fade_at = host_frame();
+    } else if (request == 0x0800A0 || request == 0x0900A0) {
+        asked.mono = request;
+    }
+    for (i = 0; i < SETS && port < SND_PORTS; i++) {
+        if (command == set_request[i]) {
+            asked.set[i][port] = (uint8_t)(v | SET);
+        }
+    }
+}
+
 /* the game never looks at the result, so it can be put in after the frame being made */
 static void seq_request(uint32_t request) {
     if (!snd_defer(seq_work, (int)request, 0)) {
@@ -324,8 +383,15 @@ int32_t nlsndSeqRequest(uint32_t request) {
     if (!(request & SND_REQ_VALID)) {
         return -2;
     }
-    if (!snd_enabled() || !inited || !heard_new(request)) {
+    if (!snd_enabled() || !inited) {
         return 0;
+    }
+    ask(request);
+    if ((snd_skipping && request != SEQ_FIRST) || !heard_new(request)) {
+        return 0;
+    }
+    if (!snd_skipping) {
+        asked_heard = asked;
     }
     seq_request(snd_music != NULL && mixer == NULL ? music_request(request) : request);
     return 0;
@@ -462,6 +528,7 @@ int32_t nlsndInit(const void* driver, int32_t mode) {
     stream_start = 0x10 + v;
     ring = MB_RING;
     used = 0;
+    asked_init();
     snd_volume();
     inited = 1;
     /* what the driver gives the packs (it writes this to MEM_SIZE): the RAM above its own work, less 16 KB */
@@ -542,6 +609,8 @@ static int32_t arrange(const uint8_t* pack, int32_t port) {
     for (i = 0; i < SND_PORTS; i++) {
         mb_set(MB_PORT_ID + (uint32_t)i * 4, slot[i].id == -1 ? 0xFFFFFFFFu : (uint32_t)slot[i].id);
     }
+    asked_heard.song = asked_heard.fade = 0;
+    asked_heard.song_at = asked.song_at;
     if (request_now(SND_REQ_PACK) != 0 || wait_for(MB_LOAD_ACK, 0) != 0) {
         return SND_ERR_TIMEOUT;
     }
@@ -583,6 +652,7 @@ int32_t nlsndPackLoad(const void* pack, int32_t port) {
     memcpy(&id, p + 4, 4);
     memcpy(&size, p + 8, 4);
     pack_place(port, id, size);
+    ask_packs();
     if (!snd_enabled()) {
         return 0;
     }
@@ -622,6 +692,7 @@ int32_t nlsndPackFree(int32_t port) {
     if ((error = free_check(port)) != 0) {
         return error;
     }
+    ask_packs();
     size = slot[port].size;
     used -= size;
     slot[port].id = -1;
@@ -759,7 +830,7 @@ int32_t nlsndStreamInit(int16_t mono, int16_t stereo, int16_t mode, int16_t coun
         stream[i].playing = 0;
         stream[i].buf[0] = stream[i].buf[1] = 0xFFFFFFFFu;
     }
-    nlsndSeqRequest(0xa1);
+    snd_stream_request(0xa1);
     return 0;
 }
 
@@ -1108,5 +1179,44 @@ int snd_frame_extra(const int16_t** out) {
 void snd_state(STATE_ADD add) {
     add(slot, sizeof slot, "sound slots");
     add(&used, sizeof used, "sound used");
+    add(&asked, sizeof asked, "sound asked");
     s3l_state(add);     /* the streams are s3l's, kept as the driver has them */
+}
+
+/* at the first frame heard after a jump: the effects of before it stopped, then the packs' volumes, and the song that
+   plays there from its start, unless it's the one still playing */
+void snd_settle(void) {
+    uint32_t song = asked.song, fade = asked.fade;
+    int i, port;
+    if (!snd_jumped) {
+        return;
+    }
+    snd_jumped = 0;
+    if (!inited || !snd_enabled()) {
+        return;
+    }
+    SND_CALL();
+    request_now(SND_REQ_SE_OFF);
+    if (asked.mono != 0) {
+        request_now(asked.mono);
+    }
+    for (i = 0; i < SETS; i++) {
+        for (port = 0; port < SND_PORTS; port++) {
+            if (asked.set[i][port] & SET) {
+                request_now((uint32_t)port << 24 | (asked.set[i][port] & 0x7Fu) << 16 | set_request[i]);
+            }
+        }
+    }
+    if (asked_heard.song != song || asked_heard.song_at != asked.song_at || asked_heard.fade != fade ||
+        asked_heard.fade_at != asked.fade_at) {
+        if (song == 0 || (fade != 0 && host_frame() - asked.fade_at > FADE_FRAMES)) {
+            song = SEQ_SONG_STOP;
+            fade = 0;
+        }
+        request_now(snd_music != NULL && mixer == NULL ? music_request(song) : song);
+        if (fade != 0) {
+            request_now(snd_music != NULL && mixer == NULL ? music_request(fade) : fade);
+        }
+    }
+    asked_heard = asked;
 }

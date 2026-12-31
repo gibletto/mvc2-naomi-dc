@@ -726,6 +726,7 @@ void s3l_settle(void)
 {
     int i;
 
+    snd_settle();
     for (i = 0; i < S3L_PORTS; i++) {
         S3LWANT* w = &s3l_want[i];
         S3LWANT* h = &s3l_heard[i];

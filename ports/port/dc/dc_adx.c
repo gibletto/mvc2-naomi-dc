@@ -954,6 +954,7 @@ void dc_adx_state(STATE_ADD add) {
 
 /* after frames run again: the song they left playing (from its start), or none, and their volume */
 void dc_adx_settle(void) {
+    snd_settle();
     if (heard != want.starts || heard_on != want.on) {
         if (want.on) {
             ADXT_StartFname_body(&player, want.name);

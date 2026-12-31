@@ -18,9 +18,9 @@ int net_stats_read(void);       /* 1: something to show has changed since the la
 int net_stats_shown(void);      /* 0: no match, or net_stats is off */
 /* both sides beside each other, STATS_W by STATS_H ARGB pixels, each k by k */
 void net_stats_paint(uint32_t* px, int k);
-/* how far a watched match is (net_watch_progress), as 1:23 / 4:56 and as a bar with an edge k wide */
-void net_progress_text(char* s, size_t n, int at, int of);
-void net_progress_bar(uint32_t* px, int stride, int x, int y, int w, int h, int k, int at, int of);
-void net_progress_draw(uint32_t* px, int w, int h, int at, int of);     /* both, under a pause's PAUSED */
+/* a watched match's pause, over the frame it stopped on: who plays, how far it is, and the controls. Then where on its
+   bar a point is, 0 to 1, less or more to its sides; -1 above or below it */
+void net_watch_pause_draw(uint32_t* px, int w, int h);
+double net_watch_bar_at(int w, int h, int x, int y, int dragged);      /* dragged: above and below count too */
 
 #endif

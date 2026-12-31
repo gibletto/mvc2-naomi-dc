@@ -35,6 +35,7 @@
 #define FRAME_BYTES (OUT_RATE * 4 * snd_base_us() / 1e6)    /* a frame's, at the game's rate */
 #define CEILING (16384 - 256)       /* bytes queued at most, a write included: under the FPGA's 16 KB */
 #define MARGIN 800                  /* bytes a frame's length leaves under it, for the write's timing */
+#define FADE 128                    /* samples to silence at a cut, and back after */
 #define HOLD 4096                   /* samples held at most */
 
 static int dev = -1;
@@ -45,6 +46,10 @@ static double goal = TARGET;         /* frames kept queued: TARGET, fewer where 
 static int dry, played, cut, most, held_frames, held_most;
 static int16_t held[2 * HOLD];      /* samples made and not yet written: the ceiling's */
 static int held_n;
+static int16_t out_last[2];         /* the last sample written */
+static int fade_in;                 /* a cut was made: the next frame comes up from silence */
+int mister_audio_unheard;
+static int unheard;                 /* the same for the frame being made */
 static double after = -1;           /* bytes queued after the last write, read at after_us */
 static uint64_t after_us;
 static int64_t paid_us;             /* silence written for a queue run dry, paid from what frame_length owes */
@@ -110,6 +115,9 @@ static int queued(void) {
 static void put(const int16_t* s, int n) {
     const char* p = (const char*)s;
     size_t left = (size_t)n * 4;
+    if (n > 0) {
+        memcpy(out_last, s + (n - 1) * 2, sizeof out_last);
+    }
     while (left > 0) {
         ssize_t w = write(dev, p, left);
         if (w <= 0) {
@@ -245,6 +253,20 @@ static void make(void) {
     uint64_t t0 = cpu_us();
     int n = snd_frame(&s);
     mister_audio_make_us = (uint32_t)(cpu_us() - t0);
+    if (unheard) {
+        return;
+    }
+    if (fade_in && n > FADE) {
+        static int16_t up[2 * 4096];
+        int i;
+        n = n < 4096 ? n : 4096;
+        memcpy(up, s, (size_t)n * 4);
+        for (i = 0; i < FADE * 2; i++) {
+            up[i] = (int16_t)(up[i] * (i / 2) / FADE);
+        }
+        s = up;
+        fade_in = 0;
+    }
     publish(s, n);
 }
 
@@ -449,8 +471,24 @@ static void frame_length(void) {
     snd_set_frame_us(base + more);
 }
 
+void mister_audio_cut(void) {
+    int16_t tail[FADE * 2];
+    int i, q;
+    settle();
+    if (dev >= 0 && !fade_in && (q = queued()) > 0 && q + FADE * 4 < CEILING) {
+        for (i = 0; i < FADE * 2; i++) {
+            tail[i] = (int16_t)(out_last[i & 1] * (FADE - 1 - i / 2) / FADE);
+        }
+        put(tail, FADE);
+        after = after >= 0 ? after + FADE * 4 : after;
+    }
+    held_n = 0;
+    fade_in = 1;
+}
+
 void mister_audio_frame(void) {
     settle();
+    unheard = mister_audio_unheard;
     frame_length();
     snd_prepare();
     snd_set_sync(settle);

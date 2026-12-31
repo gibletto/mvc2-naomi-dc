@@ -807,7 +807,7 @@ enum { KEPT_TOP = 84, KEPT_SHOWN = 12, KEPT_HELP = 360 };
 static void watch_controls(int y) {
     middle(y, "START TO PAUSE, HOLD START TO RESTART", LOOK_WORD, SCALE);
     middle(y + ROW_H, "LEFT TO REWIND, RIGHT TO SKIP", LOOK_WORD, SCALE);
-    middle(y + 2 * ROW_H, "HOLD DOWN TO LEAVE", LOOK_WORD, SCALE);
+    middle(y + 2 * ROW_H, "UP FOR THE TIME, HOLD DOWN TO LEAVE", LOOK_WORD, SCALE);
 }
 
 static void draw_kept(void) {

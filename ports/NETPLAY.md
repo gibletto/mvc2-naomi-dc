@@ -136,11 +136,14 @@ to start from a later game. The website has a watch link beside matches too.
 <img src="docs/netplay/replays.png" width="560" alt="The replays page, with the latest finished matches and how long ago they were played">
 
 - **Start** to pause, and again to carry on. A live match then jumps to what's happening now.
-- **Left** to rewind 10 seconds, **Right** to skip 10 seconds. Hold either to keep going.
+- **Left** to rewind 10 seconds, **Right** to skip 10 seconds. Hold either to go faster and faster.
+- **An attack button with Left or Right** to move 30 seconds at a time.
+- **Up** to show the time, and again to hide it.
 - **Hold Start** to restart from the beginning.
 - **Hold Down** to leave. You go back to the lobby you came from.
+- **Mouse** (PC): while paused, click or drag the bar to go anywhere in the match. The wheel moves 10 seconds.
 
-<img src="docs/netplay/paused.png" width="560" alt="A replay paused, with a bar showing 1:13 of 2:22">
+<img src="docs/netplay/paused.png" width="560" alt="A match paused, with the players' names, a bar at 0:25 of 0:39 and what each button does">
 
 **Don't want to be watched?** Turn **Spectators** off in the lobby. A match can only be watched if both of you have it
 on, and nobody who watches connects to you. If you're "Anonymous" on the website, you're anonymous to anyone watching.

@@ -226,6 +226,7 @@ static uint32_t frame[RD_WIDTH * RD_HEIGHT];
    game frame runs and no sound is made until it ends. Not in netplay, while a replay or a test plays, or in the test
    menu. */
 static int paused, pause_grab;
+static int watch_stops;             /* a match watched stops after the frame to come: its picture kept */
 static int lobby_up;        /* the stopped game has the online lobby over it, or will once it stops */
 static int test_asked;      /* the test menu has it over it, for a player's question */
 static uint32_t frozen[RD_WIDTH * RD_HEIGHT];
@@ -277,15 +278,12 @@ static void pause_frame(void) {
     memset(&in, 0, sizeof in);
     mister_input_read(&in);
     memcpy(shown, frozen, sizeof shown);
-    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
 #ifdef MVC2_NETPLAY
-    {
-        int at, of;
-        if (net_watch_progress(&at, &of)) {
-            net_progress_draw(shown, RD_WIDTH, RD_HEIGHT, at, of);
-        }
-    }
+    if (net_watching()) {
+        net_watch_pause_draw(shown, RD_WIDTH, RD_HEIGHT);
+    } else
 #endif
+    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
     mister_gl_show(shown);
     pace();
 }
@@ -481,9 +479,6 @@ static int64_t net_counted;         /* the frames run and held, against the vbla
 static unsigned net_held, net_held_last, net_extra, net_late;
 static int net_hide;                /* a frame run unshown: nothing drawn or swapped */
 static int net_waited;
-#ifdef MVC2_NETPLAY
-static int watch_stops;             /* a match watched stops after the frame to come: its picture kept */
-#endif
 
 static int64_t net_behind(void) {
     uint64_t now = mister_us();
@@ -945,7 +940,7 @@ void host_present(void) {
     }
 #endif
     state_log();
-    if (pause_grab && !mister_gl_piped()) {
+    if (pause_grab && !mister_gl_piped() && !watch_stops) {
         /* the pause starts on the frame the player sees now: read back from the core, which gives the frame shown
            before the one just handed to it. That new frame is never shown, so the picture doesn't step on */
         mister_gl_draw();
@@ -957,10 +952,17 @@ void host_present(void) {
         return;
     }
     if (pause_grab) {
+        /* a match watched: after a skip the core still shows the picture of before it, so the new frame is drawn here */
         rd_end_frame(frozen, RD_WIDTH);
         pause_grab = 0;
         paused = 1;
         host_log("pause: at frame %u", host_frame());
+#ifdef MVC2_NETPLAY
+        if (watch_stops) {      /* the pause is shown next, not this */
+            rd_begin_frame();
+            return;
+        }
+#endif
     }
     mister_prof_phase = 1;
     diag_at(DIAG_PRESENT);
@@ -1449,10 +1451,8 @@ int main(int argc, char** argv) {
                     pause_frame();
                     diag_idle();
                     net_t0 = 0;
-                    continue;
-                }
-                /* a wait on the other side: a held frame, or one the schedule makes up after */
-                if (net_wait_holds()) {
+                } else if (net_wait_holds()) {
+                    /* a wait on the other side: a held frame, or one the schedule makes up after */
                     net_hold();
                 } else {
                     usleep(1000);
@@ -1488,6 +1488,12 @@ int main(int argc, char** argv) {
         sounded = span_us();
         span_add(T_CPU, span_cpu() - cpu - (present_cpu - cpu_presenting));
         mister_prof_phase = 2;
+#ifdef MVC2_NETPLAY
+        if (net_watch_moved()) {
+            mister_audio_cut();
+        }
+        mister_audio_unheard = net_watch_paused() != 0;
+#endif
         mister_audio_frame();
         mister_prof_phase = 0;
         span_add(T_SOUND, span_us() - sounded);

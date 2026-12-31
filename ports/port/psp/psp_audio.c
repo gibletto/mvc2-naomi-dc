@@ -214,12 +214,14 @@ static void queue(const int16_t* s, uint32_t n) {
     ring_put(out, o);
 }
 
+/* two blocks in turn: sceAudio gives the thread back as a block starts to play, and reads it until its end */
 static int play_thread(SceSize args, void* argp) {
-    static int16_t block[BLOCK * 2] __attribute__((aligned(64)));
-    int i, c, was_dry = 0;
+    static int16_t blocks[2][BLOCK * 2] __attribute__((aligned(64)));
+    int i, c, turn = 0, was_dry = 0;
     (void)args;
     (void)argp;
     while (!quit) {
+        int16_t *block = blocks[turn], *before = blocks[!turn];
         uint32_t used = head - tail;
         lo = used < lo ? used : lo;
         hi = used > hi ? used : hi;
@@ -233,7 +235,7 @@ static int play_thread(SceSize args, void* argp) {
             /* run dry: the last sample brought down to silence, not cut */
             for (i = 0; i < BLOCK; i++) {
                 for (c = 0; c < 2; c++) {
-                    block[i * 2 + c] = was_dry || i >= FADE ? 0 : (int16_t)(block[(BLOCK - 1) * 2 + c] * (FADE - i) / FADE);
+                    block[i * 2 + c] = was_dry || i >= FADE ? 0 : (int16_t)(before[(BLOCK - 1) * 2 + c] * (FADE - i) / FADE);
                 }
             }
             was_dry = 1;
@@ -241,6 +243,7 @@ static int play_thread(SceSize args, void* argp) {
             ran_dry++;
         }
         sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX, PSP_AUDIO_VOLUME_MAX, block);
+        turn = !turn;
     }
     return 0;
 }

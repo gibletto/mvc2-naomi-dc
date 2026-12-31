@@ -26,6 +26,7 @@ void dc_vmu_state(STATE_ADD add);
 void snd_state(STATE_ADD add);          /* snd_nl.c: the packs' places, which the game reads back */
 void s3l_state(STATE_ADD add);          /* s3l.c: what the game asked of the stream player */
 void s3l_settle(void);
+void snd_settle(void);                  /* snd_nl.c: after a jump, the driver's song and volumes as the game last asked */
 void dc_adx_state(STATE_ADD add);       /* dc_adx.c: what the game asked of the music player */
 void dc_adx_settle(void);
 extern void (*state_program)(STATE_ADD add);    /* the running program's own (dc_init sets dc_state) */
@@ -48,6 +49,8 @@ size_t board_stack_save(void* to);
 void board_stack_load(const void* from, size_t n);
 const HOST_PROGRAM* board_program(void);
 extern int board_resim;                 /* frames run again after a load: none drawn */
+extern int snd_skipping;                /* those frames are a jump's: their sounds are never made */
+extern int snd_jumped;                  /* a jump was made: snd_settle's to do at the next frame heard */
 extern int board_resim_draws;           /* the last of them before a frame shown: SysTrans run (draw_wrap.c) */
 int board_drawn(void);                  /* 0 on a replayed frame that isn't drawn */
 extern unsigned board_runs;             /* frames run, again or not (not in the state) */
