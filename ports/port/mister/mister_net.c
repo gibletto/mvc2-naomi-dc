@@ -196,6 +196,8 @@ void mister_net_end(void) {
         if (strncmp(net_over_text(), NET_LEFT, strlen(NET_LEFT)) == 0) {
             if (net_watch_code()[0] == 0) {
                 snprintf(left, sizeof left, "%s left the match", lobby_meet_name());
+            } else {
+                said[0] = 0;    /* this player left what was watched: nothing to tell */
             }
         } else {
             snprintf(left, sizeof left, "%s", net_over_text());

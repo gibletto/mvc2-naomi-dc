@@ -25,6 +25,8 @@ void diag_fatal(int sig);               /* a fault's signal, from its handler: i
 
 /* a game frame shown, at hz a second (0: a run without pacing), the drawing and the present taking so many ms */
 void diag_shown(double hz, double draw_ms, double show_ms);
+/* one run but not shown, to make up for a late one; diag_shown counts it too */
+void diag_unshown(void);
 /* a pause, a menu or a restart: the time until the next frame isn't a late frame */
 void diag_idle(void);
 

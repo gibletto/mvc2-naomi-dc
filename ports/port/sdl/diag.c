@@ -332,6 +332,7 @@ static void game_stack(void) {
 
 typedef struct {
     unsigned shown, late, long_, stalls;    /* late: over 1.5 frames; long_: over 50 ms; stalls: over 250 ms */
+    unsigned unshown;                       /* of shown: run, but not on the screen */
     double timed_ms, worst_ms, worst_draw, worst_show;
     double worst_at;                        /* seconds into the run */
 } FRAMES;
@@ -369,6 +370,11 @@ static void frame_count(FRAMES* f, double ms, double draw_ms, double show_ms, do
     if (ms > f->worst_ms) {
         f->worst_ms = ms, f->worst_draw = draw_ms, f->worst_show = show_ms, f->worst_at = at;
     }
+}
+
+void diag_unshown(void) {
+    run.unshown++;
+    minute.unshown++;
 }
 
 void diag_shown(double hz, double draw_ms, double show_ms) {
@@ -415,6 +421,10 @@ static void minute_line(const FRAMES* f) {
     int at = (int)f->worst_at;
     uint64_t now = (now_us() - start_us) / 1000000u;
     char split[100];
+    if (f->unshown > 0) {
+        host_log("frames: %u of %u in the minute to %d:%02d run but not shown, to catch up", f->unshown, f->shown,
+                 (int)(now / 60), (int)(now % 60));
+    }
     if (f->late == 0) {
         return;
     }
@@ -438,6 +448,9 @@ static void run_summary(void) {
              "250 ms; the worst %.1f ms at %d:%02d%s", f->shown, played / 60, played % 60,
              f->timed_ms > 0 ? f->shown * 1000.0 / f->timed_ms : 0.0, f->late, late_ms, f->long_, f->stalls,
              f->worst_ms, at / 60, at % 60, parts(f, split, sizeof split));
+    if (f->unshown > 0) {
+        host_log("frames: %u of them run but not shown, to catch up", f->unshown);
+    }
 }
 
 /* ---- the watchdog: no turn of the main loop for 5 s, and again at 30 s ---- */

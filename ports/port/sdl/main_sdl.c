@@ -378,8 +378,8 @@ static int pace(void) {
         if (next_at == 0 || now > next_at + step * (holds_only() ? 1 : 30)) {
             next_at = now;  /* after a stall, don't catch up (up to half a second, unless it holds only) */
         }
-        if (now > next_at && pace_slow > 0) {
-            next_at = now;  /* ahead of the other side: nothing more to make up */
+        if (now > next_at && (pace_slow > 0 || (net_watching() && now > next_at + step))) {
+            next_at = now;  /* ahead of the other side, or a match watched, which has none: nothing more to make up */
         }
     } else {
         step = sync_step > 0 ? sync_step : freq / frame_rate;
@@ -957,6 +957,7 @@ static int shown_now(int late) {
         return 1;
     }
     unshown++;
+    diag_unshown();
     return 0;
 }
 

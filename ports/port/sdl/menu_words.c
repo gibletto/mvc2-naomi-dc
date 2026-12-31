@@ -116,6 +116,8 @@ static const char* const ja[][2] = {
     { "The match is over.", "対戦が終わりました。" }, { "The replay has ended.", "リプレイが終わりました。" },
     { "This match can't be shown any further: it was played on another version of the game.",
       "別のバージョンで行われた対戦のため、これ以上は再生できません。" },
+    { "This was played with a different disc or ROM.", "違うディスクまたはROMで行われた対戦です。" },
+    { "Your disc or ROM couldn't be read.", "ディスクまたはROMを読み込めませんでした。" },
     { "This match needs a newer version of the game: update to watch it.",
       "この対戦を見るには、ゲームの新しいバージョンが必要です。更新してください。" },
     { "This match can't be watched any more.", "この対戦は、もう観戦できません。" },
