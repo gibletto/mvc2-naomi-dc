@@ -1305,6 +1305,7 @@ static void window_again(void) {
         fullscreen_set(kind);
     }
     SDL_ShowWindow(window);
+    SDL_RaiseWindow(window);
     SDL_SyncWindow(window);
 }
 #else
@@ -1324,6 +1325,9 @@ int renderer_set(int want) {
     }
     if (!make_renderer(want)) {
         host_log("no renderer: %s", SDL_GetError());
+    }
+    if (was_gl || glr) {
+        SDL_ResetKeyboard();    /* a new window: a key let go meanwhile may have told the old one */
     }
     frame_read = 1;     /* frame holds the last picture */
     return renderer_kind();
@@ -2023,6 +2027,9 @@ int main(int argc, char** argv) {
     }
 #endif
 #ifdef MVC2_SDL3
+#ifdef _WIN32
+    SDL_SetWindowsMessageHook(display_keys, NULL);
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | (test_run ? 0 : SDL_INIT_GAMEPAD))) {
 #else
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
