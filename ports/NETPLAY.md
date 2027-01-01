@@ -56,7 +56,8 @@ If you pick **Not now**, they have to wait a bit before asking again. You can al
 forever, and undo it later from the list. Don't want challenges at all? Turn **Challenges** off.
 
 The host's **Speed** and **Mode** are the ones you both play. Speed is **Turbo 1** unless the host picks **Free**, which
-lets you pick the speed after your team, as usual. Mode is rollback or delay.
+lets you pick the speed after your team, as usual. Mode is rollback or delay. Pick a player in the list to see theirs
+before you join.
 
 After a match, you're both back in the lobby.
 

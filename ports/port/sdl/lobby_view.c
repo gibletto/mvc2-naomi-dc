@@ -887,7 +887,8 @@ static void draw_match(const LOBBY_GAME* g) {
 static void draw_about(const LOBBY_GAME* g) {
     static const char* const doing[] = { "HOSTING", "IDLE", "", "BUSY", "PLAYING" };
     const char* help[3] = { NULL, NULL, NULL };
-    char line[128];
+    const char* speed = strcmp(g->tags, "turbo") == 0 ? "TURBO 1" : strcmp(g->tags, "free") == 0 ? "FREE SPEED" : "";
+    char line[128], plays[64];
     if (g->doing == LOBBY_LIVE) {
         draw_match(g);
         return;
@@ -900,7 +901,8 @@ static void draw_about(const LOBBY_GAME* g) {
                                   : newer < 0 ? "THEY NEED TO UPDATE (THEY HAVE %.10s)"
                                               : "NEEDS THE SAME VERSION (THEIRS: %.10s)"), g->version);
     } else {
-        snprintf(line, sizeof line, tr("%s, %s, %s"), tr(doing[g->doing]), tr(edition(g->edition)),
+        snprintf(plays, sizeof plays, "%s%s%s", tr(edition(g->edition)), speed[0] != 0 ? ", " : "", tr(speed));
+        snprintf(line, sizeof line, tr("%s, %s, %s"), tr(doing[g->doing]), plays,
                  tr(strcmp(g->mode, "delay") == 0 ? "DELAY" : "ROLLBACK"));
     }
     if (g->doing <= LOBBY_IDLE && lobby_same(g) && lobby_direct_better(g)) {

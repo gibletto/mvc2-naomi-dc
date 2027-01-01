@@ -38,7 +38,7 @@ static const char* const ja[][2] = {
     { "ARCADE", "AC版" }, { "DC", "DC版" }, { "DC EN", "DC英語" }, { "US", "北米版" },
     { "ROLLBACK", "ロールバック" }, { "DELAY", "ディレイ方式" },
     { "YOUR SETTINGS", "設定" }, { "MODE", "通信方式" }, { "INPUT DELAY", "入力遅延" },
-    { "SPEED", "スピード" }, { "TURBO 1", "ターボ1" }, { "FREE", "選択式" },
+    { "SPEED", "スピード" }, { "TURBO 1", "ターボ1" }, { "FREE", "選択式" }, { "FREE SPEED", "スピード選択式" },
     { "WHEN YOU HOST, THE SPEED IS TURBO 1", "ホストの時は、スピードがターボ1になります" },
     { "WHEN YOU HOST, THE SPEED IS PICKED IN THE GAME", "ホストの時は、ゲーム内でスピードを選びます" },
     { "CHALLENGES", "対戦の申し込み" }, { "CONNECTION", "接続" },

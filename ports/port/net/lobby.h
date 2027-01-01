@@ -27,7 +27,7 @@ enum { IGNORE_NO, IGNORE_SESSION, IGNORE_ALWAYS };      /* till the program ends
 typedef struct {
     int doing;              /* LOBBY_OPEN: hosting, LOBBY_IDLE: takes challenges; only these have version, mode and edition */
     char id[16], name[LOBBY_NAME], region[4], version[20], mode[12], edition[12];
-    char tags[32];          /* its settings to know before joining: 3on3 or single, and bosses, with commas between */
+    char tags[32];          /* its settings to know before joining: turbo or free, the speed when they host */
     char other[LOBBY_NAME]; /* a match's: name is the host, this the joiner, each "" when they're anonymous */
     int watching;           /* and how many watch it */
     int games, minutes;     /* a replay's: how many games it has, and how long ago it was */
