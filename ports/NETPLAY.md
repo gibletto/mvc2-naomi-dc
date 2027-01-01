@@ -33,7 +33,7 @@ Your sign-in is kept in `lobby.key` next to the game. Don't share that file.
 
 This is where you meet other players.
 
-<img src="docs/netplay/lobby.png" width="560" alt="The lobby, with players hosting, idle and playing, a live match, and two pings beside each: by relay, then direct">
+<img src="docs/netplay/lobby.png" width="560" alt="The lobby, with players hosting and idle, a live match, two pings beside each player, and your own settings below">
 
 - **Hosting:** they're waiting for someone. Pick them and choose **Join**.
 - **Idle:** they're here but not hosting. You can still **challenge** them.
@@ -58,6 +58,8 @@ forever, and undo it later from the list. Don't want challenges at all? Turn **C
 The host's **Speed** and **Mode** are the ones you both play. Speed is **Turbo 1** unless the host picks **Free**, which
 lets you pick the speed after your team, as usual. Mode is rollback or delay. Pick a player in the list to see theirs
 before you join.
+
+<img src="docs/netplay/join.png" width="560" alt="A host's box: hosting, arcade, Turbo 1, rollback, and their pings, with Join picked">
 
 After a match, you're both back in the lobby.
 
