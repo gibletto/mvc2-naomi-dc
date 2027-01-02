@@ -40,6 +40,9 @@ extern void v_point_get( void ) ;
 extern int decide_ck( void ) ;
 extern int cancel_ck( void ) ;
 extern int decide_cancel_ck( void ) ;
+#ifdef HOST_PORT
+extern int host_game_type ;	/* netplay: 1 for rematches, where either start is for both sides */
+#endif
 
 void home_menu_init( void ) ;
 int home_menu_2p_ck( void ) ;
@@ -301,6 +304,9 @@ void home_menu_decide( void )
 			if( ( sw_work[1].on & KEY_START ) || home_menu_sw_ck( 1 ) ) side = 2 ;
 		}
 		if( Sys->event_flag ) side = 3 ;
+#ifdef HOST_PORT
+		if( host_game_type && Sys->home_mode == HOME_ARCADE ) side = 3 ;
+#endif
 		Sys->entry_side = side ;
 		Sys->new_side = side ;
 		Sys->game_status = 96 ;

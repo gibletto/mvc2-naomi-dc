@@ -288,6 +288,9 @@ match they can, so only play those with people you trust, or use a relay of your
 - **Join with code or IP:** type or paste (Ctrl+V) the host's code, or an `IP:PORT`, then press Enter. On a pad,
   press A and build the code one character at a time with up and down. If you copied a code before opening the
   page, it's filled in for you.
+- **Game type:** with **Rematch**, a match you host asks you both for a rematch on the win screen. If you both say yes, the
+  next fight starts right away with the same teams. If one of you says no, the game goes on as usual. **Normal** never
+  asks. It's `net_game` in `mvc2.cfg`, `normal` or `rematch`.
 - **Speed:** a match you host is set to **Turbo 1**, with no speed screen. **Free** brings the speed screen back. It's
   `net_speed` in `mvc2.cfg`, `turbo` or `free`.
 - **Mode** and **Delay:** leave them on Rollback and Auto, which suit a LAN, a good connection and a far one. See

@@ -106,6 +106,18 @@ const char* net_opt_speed_help(void) {
     return config_turbo() ? "WHEN YOU HOST, THE SPEED IS TURBO 1" : "WHEN YOU HOST, THE SPEED IS PICKED IN THE GAME";
 }
 
+const char* net_opt_type(void) {
+    return config_game_type() == GAME_REMATCH ? "REMATCH" : "NORMAL";
+}
+
+void net_opt_type_turn(void) {
+    config_set("net_game", config_game_type() == GAME_REMATCH ? "normal" : "rematch");
+}
+
+const char* net_opt_type_help(void) {
+    return config_game_type() == GAME_REMATCH ? "WHEN YOU HOST, EACH FIGHT CAN HAVE A REMATCH" : "WHEN YOU HOST, THE GAME GOES ON AS USUAL";
+}
+
 int net_opt_direct(void) {
     return config_get("net_direct") != NULL && strcmp(config_get("net_direct"), "on") == 0;
 }

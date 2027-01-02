@@ -62,6 +62,10 @@ extern void vms_point_save( void ) ;
 extern void disp_front_obj2( void ) ;
 #endif
 
+#ifdef HOST_PORT
+extern int host_game_type ;	/* netplay: 1 for rematches, where either start is for both sides */
+#endif
+
 static void attract_init( void ) ;
 static void attract_logo( void ) ;
 static void attract_opening( void ) ;
@@ -719,6 +723,9 @@ skip:
 	if( !side ) return ;
 	else {
 		if( Sys->event_flag ) side = 3 ;
+#ifdef HOST_PORT
+		if( host_game_type ) side = 3 ;
+#endif
 		Sys->entry_side = side ;
 		Sys->new_side = side ;
 		Sys->game_status = 96 ;

@@ -51,6 +51,12 @@ extern void Vib_stop( void ) ;
 extern void disp_pause( void ) ;
 #endif
 
+#ifdef HOST_PORT
+extern void rematch_move( void ) ;	/* the host's rematch: the question after a fight */
+extern int rematch_ck( void ) ;	/* 1 once both sides want one, until the next fight */
+extern void rematch_set( void ) ;	/* to the next fight, with the same teams */
+#endif
+
 static void game_pl_set( void ) ;
 static void game_cpu_select( void ) ;
 static void game_st_demo( void ) ;
@@ -360,6 +366,9 @@ again:
 			goto again ;
 		}
 		if( vs_sys_work.vs_st == VS_FIGHT ) vs_sys_work.fight_frame ++ ;
+#ifdef HOST_PORT
+		rematch_move() ;
+#endif
 		disp_prio_clr() ;
 		pl_work_disp() ;
 		work_list_disp( CHAIN_PLS ) ;
@@ -412,6 +421,10 @@ static void play_end( void )
 		else Sys->rank_side = 0 ;
 	} else if( Sys->fight_side == 1 ) Sys->rank_side = 0 ;
 	else Sys->rank_side = 1 ;
+#ifdef HOST_PORT
+	if( rematch_ck() ){	/* both sides stay, their teams in the order they fought */
+	} else
+#endif
 	if( vs_sys_work.winner_id < 0 ){
 		Sys->play_side = 0 ;
 		team_no_set( 3 ) ;
@@ -419,6 +432,9 @@ static void play_end( void )
 		Sys->play_side &= 1 << vs_sys_work.winner_id ;
 		team_no_set( 3 - Sys->play_side ) ;
 	}
+#ifdef HOST_PORT
+	if( !rematch_ck() )
+#endif
 	if( Sys->event_flag ) Sys->play_side = 0 ;
 	if( vs_sys_work.winner_id >= 0 ){
 		side = vs_sys_work.winner_id ;
@@ -501,6 +517,9 @@ static void play_end( void )
 		break ;
 	case 1 :
 	case 2 :
+#ifdef HOST_PORT
+		if( rematch_ck() ) break ;
+#endif
 		game_reset() ;
 		break ;
 	case 5 :
@@ -532,6 +551,12 @@ static void play_end( void )
 /*--------------------------------------------------------------*/
 static void game_ranking( void )
 {
+#ifdef HOST_PORT
+	if( rematch_ck() ){
+		rematch_set() ;
+		return ;
+	}
+#endif
 #if BUILD_DATE >= 20000412
 	if( Sys->home_mode != HOME_NETWORK )	/* a network game has no ranking */
 #endif

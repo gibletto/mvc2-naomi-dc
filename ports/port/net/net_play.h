@@ -59,7 +59,7 @@ void net_watch_step(int way);           /* its wheel: as LEFT (-1) or RIGHT (1) 
 int net_watch_moved(void);              /* 1 once after a move: the sound before it is to fade out */
 int net_watch_skipping(void);           /* on its way to where it starts, undrawn: how far in percent, or -1 */
 int net_start(const NET_FRONT* front);  /* before the game starts: the other side found, and its settings agreed */
-void net_settings(int* unlock, int* freeplay, int* country, int* speed);   /* the host's, for both */
+void net_settings(int* unlock, int* freeplay, int* country, int* speed, int* type);   /* the host's, for both */
 int net_frame(HOST_INPUT* in, int test_run);   /* the session's frames: 1 when a new one was shown */
 void net_poll(void);                    /* while waiting between frames, as often as it likes */
 double net_slow(void);                  /* how much longer a frame should take, to let the other side catch up */

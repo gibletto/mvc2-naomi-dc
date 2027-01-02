@@ -34,6 +34,11 @@ extern void vs_msg_set( int no ) ;	/* the fight's start and end messages */
 extern void vs_res_set( int no ) ;	/* the result messages */
 extern void finish_ef_set( void ) ;
 
+#ifdef HOST_PORT
+extern int host_game_type ;	/* netplay: 1 for rematches, or 0 for the game's own way */
+extern int rematch_wait( void ) ;	/* 1 until both sides have answered */
+#endif
+
 static void vs_move_init( VS_SYS_WORK *vs_w ) ;
 static void vs_move_wait( VS_SYS_WORK *vs_w ) ;
 static void vs_move_appear( VS_SYS_WORK *vs_w ) ;
@@ -565,6 +570,9 @@ static void vs_move_bonus( VS_SYS_WORK *vs_w )
 static void vs_move_exit( VS_SYS_WORK *vs_w )
 {
 	if( -- vs_w->vs_timer > 0 ) return ;
+#ifdef HOST_PORT
+	if( rematch_wait() ) return ;
+#endif
 	Sys->r_no_4 = 3 ;
 }
 
@@ -652,6 +660,12 @@ static void win_cnt_set( VS_SYS_WORK *vs_w )
 
 	if( vs_w->vs_end_flag ){
 		if( Sys->vs_flag ){
+#ifdef HOST_PORT
+			if( host_game_type ){	/* rematches keep both sides' wins */
+				if( vs_w->winner_id >= 0 && ++ vs_w->win_cnt[vs_w->winner_id] > 99 ) vs_w->win_cnt[vs_w->winner_id] = 99 ;
+				return ;
+			}
+#endif
 			if( vs_w->winner_id < 0 ){
 				vs_w->win_cnt[0] = vs_w->win_cnt[1] = 0 ;
 			} else {

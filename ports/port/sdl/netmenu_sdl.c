@@ -204,9 +204,9 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
 
 /* ---- the F1 menu's NETPLAY tab ---- */
 
-enum { ROW_LOBBY, ROW_HOST, ROW_LAN, ROW_JOIN, ROW_SPEED, ROW_MODE, ROW_DELAY, ROW_STATS, ROW_LINKS, ROWS };
+enum { ROW_LOBBY, ROW_HOST, ROW_LAN, ROW_JOIN, ROW_TYPE, ROW_SPEED, ROW_MODE, ROW_DELAY, ROW_STATS, ROW_LINKS, ROWS };
 
-static const int lines[ROWS] = { 3, 4, 5, 6, 10, 11, 12, 13, 14 };     /* each row's line; the code's field on the line after JOIN's */
+static const int lines[ROWS] = { 3, 4, 5, 6, 10, 11, 12, 13, 14, 15 };     /* each row's line; the code's field on the line after JOIN's */
 static int row;
 static int links_on;       /* WEB LINKS, asked of the system when the tab opens */
 static FIELD_TEXT join;
@@ -309,6 +309,8 @@ static void act(int up, int down, int left, int right, int enter, int back) {
         net_ask("--join", "lan");
     } else if (enter && row == ROW_JOIN) {
         start_join();
+    } else if ((left || right || enter) && row == ROW_TYPE) {
+        net_opt_type_turn();
     } else if ((left || right || enter) && row == ROW_SPEED) {
         net_opt_speed_turn();
     } else if ((left || right || enter) && row == ROW_MODE) {
@@ -339,9 +341,9 @@ static void value_at(int line, const char* v, int chosen) {
 
 /* under the F1 menu's tab bar, on its backing, with lh its line height; foot: the help's last line */
 void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
-    static const char* const names[ROWS] = { "PLAY ONLINE", "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "SPEED",
-                                             "MODE", "INPUT DELAY", "SHOW STATS", "WEB LINKS" };
-    int i, n = rows();
+    static const char* const names[ROWS] = { "PLAY ONLINE", "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "GAME TYPE",
+                                             "SPEED", "MODE", "INPUT DELAY", "SHOW STATS", "WEB LINKS" };
+    int i, n = rows(), help = words_japanese() ? foot - 3 : foot - 4;     /* its taller lines leave none free */
     dst = frame, dst_w = w, dst_h = h, line_h = lh;
     look_box(dst, w, h, LEFT - 10, line_mid(2), w - 10, line_mid(lines[ROW_JOIN] + 2), LOOK_NETPLAY, "PLAY");
     look_box(dst, w, h, LEFT - 10, line_mid(9), w - 10, line_mid(lines[n - 1] + 1), LOOK_NETPLAY, "OPTIONS");
@@ -355,6 +357,7 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
         text_at(1, lines[i], names[i], i == row && !menu_news_chosen() ? LOOK_VALUE : LOOK_LABEL);
     }
     field_draw(&join, lines[ROW_JOIN] + 1, row == ROW_JOIN ? LOOK_PICK : LOOK_WORD, row == ROW_JOIN);
+    value_at(lines[ROW_TYPE], net_opt_type(), row == ROW_TYPE);
     value_at(lines[ROW_SPEED], net_opt_speed(), row == ROW_SPEED);
     value_at(lines[ROW_MODE], net_opt_mode(), row == ROW_MODE);
     value_at(lines[ROW_DELAY], net_opt_delay(), row == ROW_DELAY);
@@ -371,25 +374,30 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
         return;
     }
     if (row == ROW_LOBBY) {
-        text_at(0, foot - 4, "FIND SOMEONE TO PLAY", LOOK_WORD);
+        text_at(0, help, "FIND SOMEONE TO PLAY", LOOK_WORD);
     } else if (row == ROW_JOIN) {
-        text_at(0, foot - 4, "TYPE OR CTRL+V   A ON A PAD EDITS", LOOK_WORD);
+        text_at(0, help, "TYPE OR CTRL+V   A ON A PAD EDITS", LOOK_WORD);
+    } else if (row == ROW_TYPE) {
+        text_at(0, help, net_opt_type_help(), LOOK_WORD);
+        if (config_game_type() == GAME_REMATCH) {
+            text_at(0, help + 1, "SAME TEAMS, IF YOU BOTH SAY YES", LOOK_WORD);
+        }
     } else if (row == ROW_SPEED) {
-        text_at(0, foot - 4, net_opt_speed_help(), LOOK_WORD);
+        text_at(0, help, net_opt_speed_help(), LOOK_WORD);
     } else if (row == ROW_MODE) {
-        text_at(0, foot - 4, net_opt_mode_help(), LOOK_WORD);
+        text_at(0, help, net_opt_mode_help(), LOOK_WORD);
     } else if (row == ROW_DELAY) {
-        text_at(0, foot - 4, net_opt_delay_help(), LOOK_WORD);
+        text_at(0, help, net_opt_delay_help(), LOOK_WORD);
         if (!net_opt_delay_only()) {
-            text_at(0, foot - 3, strcmp(net_opt_delay(), "AUTO") == 0 ? "OTHER SIDE TELEPORTS? PREFER DELAY"
+            text_at(0, help + 1, strcmp(net_opt_delay(), "AUTO") == 0 ? "OTHER SIDE TELEPORTS? PREFER DELAY"
                                                                       : "ONLY CHANGES YOUR SIDE, NOT THEIRS", LOOK_WORD);
         }
     } else if (row == ROW_STATS) {
-        text_at(0, foot - 4, "NAMES, PING, ROLLBACK (R) AND DELAY (D)", LOOK_WORD);
-        text_at(0, foot - 3, "AT THE TOP OF THE SCREEN IN A MATCH", LOOK_WORD);
+        text_at(0, help, "NAMES, PING, ROLLBACK (R) AND DELAY (D)", LOOK_WORD);
+        text_at(0, help + 1, "AT THE TOP OF THE SCREEN IN A MATCH", LOOK_WORD);
     } else if (row == ROW_LINKS) {
-        text_at(0, foot - 4, "ON: DECOMP-LOBBY.COM CAN OPEN THIS GAME", LOOK_WORD);
-        text_at(0, foot - 3, "IN THE LOBBY. IT NEVER JOINS A MATCH", LOOK_WORD);
+        text_at(0, help, "ON: DECOMP-LOBBY.COM CAN OPEN THIS GAME", LOOK_WORD);
+        text_at(0, help + 1, "IN THE LOBBY. IT NEVER JOINS A MATCH", LOOK_WORD);
     }
     look_hint(dst, w, h, LEFT, TOP + (foot - 1) * line_h, "UP/DOWN CHOOSE  LEFT/RIGHT CHANGE  TAB/LB/RB PAGE", SCALE);
     look_hint(dst, w, h, LEFT, TOP + foot * line_h,

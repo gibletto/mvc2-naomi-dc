@@ -12,8 +12,8 @@
 
 /* how the game plays: one more for each change after which older matches would go differently, or older builds would play
    a newer one wrong. A build still plays those with a lower number the old way, so that no replay is ever lost to an
-   update; one with a higher number needs an update. 2: the host's speed setting; without it, the players picked */
-#define REPLAY_RULES 2
+   update; one with a higher number needs an update. 2: the host's speed setting; without it, the players picked. 3: its game type */
+#define REPLAY_RULES 3
 
 /* what the match started from: with the inputs, all it takes to play it again */
 typedef struct {
@@ -22,7 +22,7 @@ typedef struct {
     int64_t clock;
     uint32_t rate;              /* frames a second, in mHz */
     uint32_t image[2][2];       /* the two sides' executables' places (state_peer_image), this side's first */
-    uint8_t dc, unlock, freeplay, country, speed;
+    uint8_t dc, unlock, freeplay, country, speed, type;
     uint8_t lockstep;           /* the checksums are delay-based play's (state_sum_rolling) */
     uint16_t sum_parts;
     uint8_t newer;              /* read back: made by a newer version, which this one can't play */

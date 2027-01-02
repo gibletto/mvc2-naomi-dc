@@ -18,6 +18,13 @@
 extern Sint8 credit_enough_ck( int side, int cont ) ;
 #endif
 
+#ifdef HOST_PORT
+extern int host_game_type ;	/* netplay: 1 for rematches, where a side joins by itself */
+#define JOIN_SW( pl_w )	( host_game_type || ( sw_work[( pl_w )->pl_index & 1].now & KEY_START ) )
+#else
+#define JOIN_SW( pl_w )	( sw_work[( pl_w )->pl_index & 1].now & KEY_START )
+#endif
+
 static void entry_move( PLAYER_WORK *pl_w ) ;
 static void entry_wait( PLAYER_WORK *pl_w ) ;
 static void entry_play( PLAYER_WORK *pl_w ) ;
@@ -150,7 +157,7 @@ static void entry_wait( PLAYER_WORK *pl_w )
 		}
 		STrPrint( x, Sys->disp_line, 11, "%s", s ) ;
 	}
-	if( sw_work[pl_w->pl_index & 1].now & KEY_START ){
+	if( JOIN_SW( pl_w ) ){
 		if( credit_enough_ck( pl_w->pl_index, 0 ) ){
 			entry_init( pl_w ) ;
 			entry_start( pl_w ) ;
@@ -186,7 +193,7 @@ static void entry_wait( PLAYER_WORK *pl_w )
 	if( pl_w->pl_index == 1 ) x = 100 ;
 	else x = 4 ;
 	STrPrint( x, Sys->disp_line, 11, "PRESS START BUTTON" ) ;
-	if( sw_work[pl_w->pl_index & 1].now & KEY_START ){
+	if( JOIN_SW( pl_w ) ){
 		entry_init( pl_w ) ;
 		entry_start( pl_w ) ;
 		d_point_add( 100 ) ;
@@ -225,6 +232,17 @@ static void entry_play_end( PLAYER_WORK *pl_w )
 	pl_w->card_ex[0] = pl_w->card_ex[1] = 0 ;
 	vms_work.card_open[0] = vms_work.card_open[1] = 0 ;
 	vms_work.card_ex[0] = vms_work.card_ex[1] = 0 ;
+#ifdef HOST_PORT
+	if( host_game_type ){	/* no name entry: back to where it joins in */
+		pl_w->entry_routine_1 = ENTRY_WAIT ;
+		pl_w->entry_routine_2 = 0 ;
+		pl_w->entry_timer = 0 ;
+		pl_w->entry_timer2 = 0 ;
+		entry_init( pl_w ) ;
+		Sys->entry_side -= pl_w->side_bit ;
+		return ;
+	}
+#endif
 	if( !Sys->event_flag ){
 		if( Sys->cont_enable || Sys->ending_flag ){
 			if( !Sys->vs_flag ){

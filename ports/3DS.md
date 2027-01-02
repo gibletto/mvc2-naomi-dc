@@ -121,6 +121,8 @@ The bottom screen's NETPLAY button opens the Netplay page and pauses the game:
   yourself. The longer of the two sides' delays is used. It's saved as `net_delay =`.
 - **Turbo 1** or **Free speed** is the speed of the matches you host: always Turbo 1, or picked in the game as usual. It's
   saved as `net_speed =`.
+- **Normal game** or **Rematch** is their game type. Rematch asks you both on the win screen if you want to fight again with
+  the same teams. It's saved as `net_game =`.
 - **Back** (or B) goes back to the game.
 
 Touch a row, or pick it with up, down and A. A session restarts the game for the match.

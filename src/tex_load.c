@@ -63,6 +63,10 @@ Sint32 stg_file_tbl[9] = { 0x316, 0x318, 0x31a, 0x31c, 0x31e, 0x320, 0x322, 0x32
 Sint32 stg_obj_tbl[9] = { 0x315, 0x317, 0x319, 0x31b, 0x31d, 0x31f, 0x321, 0x323, 0x325 } ;
 #endif
 
+#ifdef HOST_PORT
+extern int rematch_ck( void ) ;	/* 1 on the way to a rematch */
+#endif
+
 static Uint8 pl_pic_tbl[3] = { 1, 0, 3 } ;
 static Uint8 pl_pic_pos[6] = { 0, 3, 1, 4, 2, 5 } ;
 
@@ -387,6 +391,9 @@ void pl_pic_load( void )
 #ifdef TARGET_DC
 		/* the files were read ahead: the ones that could not go to their own place are copied */
 		pl_w->pic_adrs = pic_adrs_tbl[pl_w->pic_buff_no] ;
+#ifdef HOST_PORT
+		if( rematch_ck() ) continue ;	/* there since the fight before */
+#endif
 		n = i ;
 		if( Sys->tex_buff == ( Uint8 * )TEX_BUFF1 ) n += 6 ;
 		if( pic_keep_tbl[n] ) memcpy( pl_w->pic_adrs, pic_keep_tbl[n], 0x8000 ) ;

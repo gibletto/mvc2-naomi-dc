@@ -16,7 +16,7 @@
 #include "qr.h"
 
 enum { SCALE = 2, CW = 6 * SCALE, LEFT = 32, TOP = 16, HOST_Y = 53, ROOM_Y = 75, KEPT_Y = 97, LIST_Y = 151, ROW_H = 22,
-       SHOWN = 5, GROWN = 12, OPT_Y = 290, GUARD_MS = 800 };
+       SHOWN = 4, GROWN = 12, OPT_Y = 268, GUARD_MS = 800 };
 
 #ifdef MVC2_MISTER
 #define OK "BUTTON-1"
@@ -138,7 +138,7 @@ void lobby_view_open(void) {
     lobby_open();
 }
 
-enum { OPT_SPEED = 1, OPT_MODE, OPT_DELAY, OPT_CHALLENGES, OPT_DIRECT, OPT_WATCH, OPTS = OPT_WATCH };
+enum { OPT_TYPE = 1, OPT_SPEED, OPT_MODE, OPT_DELAY, OPT_CHALLENGES, OPT_DIRECT, OPT_WATCH, OPTS = OPT_WATCH };
 
 static int option(void) {
     return row >= FIRST + lobby_games() ? row - FIRST - lobby_games() + 1 : 0;
@@ -433,8 +433,8 @@ static void draw_list(void) {
         menu_text(dst, dst_w, dst_h, right - wide, LIST_Y - 26, tr("PING: RELAY (DIRECT)"), LOOK_NETPLAY, SCALE);
     }
     if (n == 0) {
-        middle(LIST_Y + 50, "NOBODY ELSE IS HERE YET", LOOK_LABEL, SCALE);
-        middle(LIST_Y + 80, private ? "GIVE YOUR FRIENDS THE CODE OR THE COMBO" : hosting ? "YOU CAN KEEP PLAYING WHILE YOU WAIT" : "HOST A GAME, AND KEEP PLAYING WHILE YOU WAIT",
+        middle(LIST_Y + 20, "NOBODY ELSE IS HERE YET", LOOK_LABEL, SCALE);
+        middle(LIST_Y + 50, private ? "GIVE YOUR FRIENDS THE CODE OR THE COMBO" : hosting ? "YOU CAN KEEP PLAYING WHILE YOU WAIT" : "HOST A GAME, AND KEEP PLAYING WHILE YOU WAIT",
                LOOK_WORD, SCALE);
     }
     for (i = top; i < n && i < top + rows; i++) {
@@ -472,6 +472,7 @@ static void draw_list(void) {
     }
     if (rows == SHOWN) {
         look_box(dst, dst_w, dst_h, LEFT - 10, OPT_Y - 19, dst_w - 10, OPT_Y + OPTS * ROW_H, LOOK_NETPLAY, "YOUR SETTINGS");
+        draw_option(OPT_TYPE, "GAME TYPE", net_opt_type());
         draw_option(OPT_SPEED, "SPEED", net_opt_speed());
         draw_option(OPT_MODE, "MODE", net_opt_mode());
         draw_option(OPT_DELAY, "INPUT DELAY", net_opt_delay());
@@ -483,6 +484,7 @@ static void draw_list(void) {
         say_note(dst_h - 51);
     } else if (rows == SHOWN || (on != NULL && lobby_direct_better(on))) {
         say(LEFT, dst_h - 51, on != NULL && lobby_direct_better(on) ? direct_help()
+                              : option() == OPT_TYPE  ? net_opt_type_help()
                               : option() == OPT_SPEED ? net_opt_speed_help()
                               : option() == OPT_MODE  ? net_opt_mode_help()
                               : option() == OPT_DELAY ? net_opt_delay_help()
@@ -768,7 +770,7 @@ static void draw_player(const LOBBY_GAME* g, const char* line, const char* const
     char ping[64];
     int list[CHOICES], i, y = CHOICE_Y + choices(g, list) * CHOICE_H + 10;
     int bottom = y + 24 * ((help[0] != NULL) + (help[1] != NULL) + (help[2] != NULL)) + 4;
-    look_box(dst, dst_w, dst_h, 60, 120, dst_w - 60, bottom > 366 ? bottom : 366, LOOK_NETPLAY, NULL);
+    look_box(dst, dst_w, dst_h, 36, 120, dst_w - 36, bottom > 366 ? bottom : 366, LOOK_NETPLAY, NULL);
     plain(140, g->name, LOOK_PICK, 4);
     middle(180, line, LOOK_VALUE, SCALE);
     if (g->ping > 0) {
@@ -884,10 +886,22 @@ static void draw_match(const LOBBY_GAME* g) {
     hint("UP/DOWN CHOOSE   " OK " SELECT   " BACK " BACK");
 }
 
+/* word among a player's tags, which have commas between */
+static int tagged(const LOBBY_GAME* g, const char* word) {
+    size_t n = strlen(word);
+    const char* p = g->tags;
+    while (p != NULL && !(strncmp(p, word, n) == 0 && (p[n] == 0 || p[n] == ','))) {
+        p = strchr(p, ',');
+        p = p != NULL ? p + 1 : NULL;
+    }
+    return p != NULL;
+}
+
 static void draw_about(const LOBBY_GAME* g) {
     static const char* const doing[] = { "HOSTING", "IDLE", "", "BUSY", "PLAYING" };
     const char* help[3] = { NULL, NULL, NULL };
-    const char* speed = strcmp(g->tags, "turbo") == 0 ? "TURBO 1" : strcmp(g->tags, "free") == 0 ? "FREE SPEED" : "";
+    const char* speed = tagged(g, "turbo") ? "TURBO 1" : tagged(g, "free") ? "FREE SPEED" : "";
+    const char* type = tagged(g, "rematch") ? "REMATCH" : "";
     char line[128], plays[64];
     if (g->doing == LOBBY_LIVE) {
         draw_match(g);
@@ -901,7 +915,8 @@ static void draw_about(const LOBBY_GAME* g) {
                                   : newer < 0 ? "THEY NEED TO UPDATE (THEY HAVE %.10s)"
                                               : "NEEDS THE SAME VERSION (THEIRS: %.10s)"), g->version);
     } else {
-        snprintf(plays, sizeof plays, "%s%s%s", tr(edition(g->edition)), speed[0] != 0 ? ", " : "", tr(speed));
+        snprintf(plays, sizeof plays, "%s%s%s%s%s", tr(edition(g->edition)), type[0] != 0 ? ", " : "", tr(type),
+                 speed[0] != 0 ? ", " : "", tr(speed));
         snprintf(line, sizeof line, tr("%s, %s, %s"), tr(doing[g->doing]), plays,
                  tr(strcmp(g->mode, "delay") == 0 ? "DELAY" : "ROLLBACK"));
     }
@@ -1110,6 +1125,8 @@ int lobby_view_act(int up, int down, int left, int right, int ok, int back) {
             row_set(to < FIRST ? FIRST : to > last ? last : to);
             top = left ? (top > GROWN ? top - GROWN : 0) : top + GROWN;
             grown = 1;
+        } else if ((left || right || ok) && option() == OPT_TYPE) {
+            net_opt_type_turn();
         } else if ((left || right || ok) && option() == OPT_SPEED) {
             net_opt_speed_turn();
         } else if ((left || right || ok) && option() == OPT_MODE) {

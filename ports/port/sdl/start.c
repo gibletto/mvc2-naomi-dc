@@ -195,6 +195,11 @@ int config_turbo(void) {
     return v == NULL || strcmp(v, "free") != 0;
 }
 
+int config_game_type(void) {
+    const char* v = config_get("net_game");
+    return v != NULL && strcmp(v, "rematch") == 0 ? GAME_REMATCH : GAME_NORMAL;
+}
+
 /* region= as mvc2.cfg has it now (usa when unset or unknown); the game takes it at its start */
 int config_region(void) {
     const char* v = config_get("region");
@@ -647,7 +652,8 @@ int start_game(void) {
     }
 #ifdef MVC2_NETPLAY
     host_speed = 0;     /* the game's own setting, but in netplay */
-    net_settings(&host_unlock, &host_freeplay, &host_country, &host_speed);
+    host_game_type = getenv("MVC2_GAME") != NULL ? atoi(getenv("MVC2_GAME")) : GAME_NORMAL;      /* a test's, or netplay's */
+    net_settings(&host_unlock, &host_freeplay, &host_country, &host_speed, &host_game_type);
 #endif
 #ifdef MVC2_ARCADE
     if (mode == ARCADE) {

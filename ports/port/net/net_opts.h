@@ -24,6 +24,9 @@ void net_opt_challenges_turn(void);
 const char* net_opt_speed(void);        /* net_speed (config_turbo) */
 void net_opt_speed_turn(void);
 const char* net_opt_speed_help(void);
+const char* net_opt_type(void);         /* net_game (config_game_type) */
+void net_opt_type_turn(void);
+const char* net_opt_type_help(void);
 int net_opt_direct(void);               /* net_direct: the lobby's matches without its relay, when the other player
                                            chose that too */
 void net_opt_direct_turn(void);

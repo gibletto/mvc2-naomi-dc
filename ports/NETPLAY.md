@@ -55,11 +55,18 @@ When someone wants to play, you decide:
 If you pick **Not now**, they have to wait a bit before asking again. You can also ignore someone for this session or
 forever, and undo it later from the list. Don't want challenges at all? Turn **Challenges** off.
 
-The host's **Speed** and **Mode** are the ones you both play. Speed is **Turbo 1** unless the host picks **Free**, which
-lets you pick the speed after your team, as usual. Mode is rollback or delay. Pick a player in the list to see theirs
-before you join.
+The host's **Game type**, **Speed** and **Mode** are the ones you both play. Speed is **Turbo 1** unless the host picks
+**Free**, which lets you pick the speed after your team, as usual. Mode is rollback or delay. Pick a player in the list
+to see theirs before you join.
 
-<img src="docs/netplay/join.png" width="560" alt="A host's box: hosting, arcade, Turbo 1, rollback, and their pings, with Join picked">
+<img src="docs/netplay/join.png" width="560" alt="A host's box: hosting, arcade, Rematch, Turbo 1, rollback, and their pings, with Join picked">
+
+With the game type on **Rematch**, the win screen asks you both for a rematch. Left and right move between yes and no,
+and any attack button answers. If you both say yes, the next fight starts right away with the same teams on a new stage,
+and both players' wins are counted. If one says no, or nobody answers in ten seconds, the game goes on as usual, with
+the loser back in without pressing start. It's always free play. **Normal** is the game as it always was.
+
+<img src="docs/netplay/rematch.png" width="560" alt="The win screen, asking both players for a rematch: yes or no, with the seconds left between them">
 
 After a match, you're both back in the lobby.
 
@@ -311,6 +318,8 @@ mvc2 --join 127.0.0.1:7124
 - `MVC2_NET_LAG=ms,jitter,loss`: a bad connection.
 - `MVC2_NET_CUT=every,for`: a lag switch, sending nothing for `for` ms every `every` ms.
 - `MVC2_NET_MODE=delay`: delay-based play.
+- `MVC2_GAME=1`: the host's `net_game = rematch`, which a test run leaves out too. Without netplay, it sets the game type
+  of a game on this machine.
 - `MVC2_SPEED=1`: the host's `net_speed = turbo`, which a test run (`MVC2_FRAMES`) leaves out.
 - `MVC2_NET_DELAY_FIXED=1`: delay-based play uses the delay as set, not raised for the ping or a faster display.
 - `MVC2_NET_DELAY_MOST=N`: like `net_delay_most`.

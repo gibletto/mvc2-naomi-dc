@@ -23,6 +23,9 @@ extern void GameMainMove( void ) ;
 extern void cont_main( void ) ;
 extern void over_main( void ) ;
 extern void staff_main( void ) ;
+#ifdef HOST_PORT
+extern void rematch_init( void ) ;	/* the host's rematch: none on the way */
+#endif
 
 static void game_root_init( void ) ;
 static void game_root_main( void ) ;
@@ -167,6 +170,9 @@ static void initialize( void )
 	back_color_set( 0 ) ;
 	vs_sys_init() ;
 	cpu_level_init() ;
+#ifdef HOST_PORT
+	rematch_init() ;
+#endif
 #ifdef TARGET_DC
 	/* who may pause, and the mode's start: points for a versus or score attack game, the
 	   network game's flags */

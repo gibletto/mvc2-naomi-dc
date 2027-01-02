@@ -284,6 +284,7 @@ void host_clock(struct tm* out) {
 
 int host_unlock;
 int host_speed;
+int host_game_type;
 
 void nlaGetRTC(NLA_RTC_DATE* date) {
     struct tm now, *tm = &now;

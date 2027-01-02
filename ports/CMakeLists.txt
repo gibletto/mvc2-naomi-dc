@@ -199,7 +199,8 @@ if(WIN32 OR CMAKE_SYSTEM_PROCESSOR MATCHES "x86|i686|AMD64|i386")
     # in its place in the list: the objects' order lays out their data
     list(TRANSFORM ARC_SOURCES REPLACE "^${GAME}/src/set05_05\.c$" "${PORT}/game/set05_05_host.c")
 endif()
-list(APPEND ARC_SOURCES ${PORT}/game/shl23_00_host.c ${PORT}/game/at02_scene_host.c ${PORT}/game/pl_char_host.c)
+list(APPEND ARC_SOURCES ${PORT}/game/shl23_00_host.c ${PORT}/game/at02_scene_host.c ${PORT}/game/pl_char_host.c
+    ${PORT}/game/rematch.c)
 # the fight's state for the OSC output and netplay's auto delay (its fights' set-ups), read by each program with its
 # own headers
 if(MVC2_OSC OR MVC2_NETPLAY)

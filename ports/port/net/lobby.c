@@ -258,8 +258,8 @@ static void tell_game(const char* word) {
 
 /* this side's settings the others see beside its game: sent when they change, once they stay put */
 static void tell_tags(void) {
-    const char* tags = config_turbo() ? "turbo" : "free";
-    char line[LINK_LINE];
+    char line[LINK_LINE], tags[sizeof tags_told];
+    snprintf(tags, sizeof tags, "%s%s", config_turbo() ? "turbo" : "free", config_game_type() == GAME_REMATCH ? ",rematch" : "");
     if (strcmp(tags, tags_told) == 0) {
         tags_at = 0;
     } else if (tags_at == 0) {
